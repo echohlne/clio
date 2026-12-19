@@ -183,21 +183,6 @@ export function syncSettingsUI(): void {
   if (_paletteChangedCallback !== null) renderPaletteSwatches(_paletteChangedCallback)
 }
 
-export function openSettings(): void {
-  const bar = document.getElementById('settings-bar')
-  if (bar === null) return
-  bar.style.display = 'flex'
-  syncSettingsUI()
-  void refreshServerStatus()
-  void refreshClaudeStatus()
-}
-
-export function closeSettings(): void {
-  const bar = document.getElementById('settings-bar')
-  if (bar === null) return
-  bar.style.display = 'none'
-}
-
 async function refreshServerStatus(): Promise<void> {
   const connEl = document.getElementById('settings-server-conn')
   const verEl  = document.getElementById('settings-server-version')
@@ -335,23 +320,18 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
     cb.loadSessions()
   })
 
-  document.getElementById('settings-btn')?.addEventListener('click', (e) => {
-    e.stopPropagation()
-    const bar = document.getElementById('settings-bar')
-    if (bar === null) return
-    if (bar.style.display === 'flex') { closeSettings() } else { openSettings() }
-  })
+  // 常驻设置栏：初始化时同步一次 UI 与服务状态（不再有打开/关闭逻辑）
+  syncSettingsUI()
+  void refreshServerStatus()
+  void refreshClaudeStatus()
+
+  // Ctrl+, 聚焦设置栏第一个控件（常驻栏取代弹出面板）
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); openSettings() }
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+      e.preventDefault()
+      const first = document.querySelector<HTMLSelectElement>('#settings-bar select, #settings-bar input')
+      first?.focus()
+    }
   })
-  document.addEventListener('click', (e) => {
-    const bar = document.getElementById('settings-bar')
-    const btn = document.getElementById('settings-btn')
-    if (bar === null || bar.style.display !== 'flex') return
-    if (btn !== null && btn.contains(e.target as Node)) return
-    if (bar.contains(e.target as Node)) return
-    closeSettings()
-  })
-  document.getElementById('status-conn')?.addEventListener('click', () => { openSettings() })
   initClaudePathSection(cb.promptDialog)
 }

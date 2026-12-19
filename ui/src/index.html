@@ -126,6 +126,14 @@
       margin: 0 3px; opacity: 0.4;
     }
     .menu-spacer { flex: 1; }
+    .menubar-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      color: var(--text-dim);
+      padding: 0 6px;
+      user-select: none;
+    }
     /* 侧栏内搜索框样式 */
     #sidebar-search {
       padding: 7px 8px 6px;
@@ -1386,17 +1394,17 @@
       margin-top: 2px;
       font-style: italic;
     }
-    /* ── 设置栏（水平，替代右滑面板）── */
+    /* ── 设置栏（水平常驻，替代弹出面板）── */
     #settings-bar {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 0;
-      padding: 6px 12px;
+      padding: 5px 12px;
       background: var(--bg-alt);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
-      row-gap: 6px;
+      row-gap: 5px;
     }
     .sb-group {
       display: flex;
@@ -1548,24 +1556,14 @@
 </head>
 <body>
 
-  <!-- 菜单栏：设置入口 -->
+  <!-- 菜单栏：应用标识 -->
   <div id="menubar">
+    <span class="menubar-title">clio</span>
     <div class="menu-spacer"></div>
-    <button id="settings-btn" class="menu-item" title="设置 (Ctrl+,)">
-      <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-        <line x1="2" y1="4" x2="14" y2="4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="11" cy="4" r="1.8" fill="var(--bg-alt)" stroke="currentColor" stroke-width="1.5"/>
-        <line x1="2" y1="8" x2="14" y2="8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="5" cy="8" r="1.8" fill="var(--bg-alt)" stroke="currentColor" stroke-width="1.5"/>
-        <line x1="2" y1="12" x2="14" y2="12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="10" cy="12" r="1.8" fill="var(--bg-alt)" stroke="currentColor" stroke-width="1.5"/>
-      </svg>
-      设置
-    </button>
   </div>
 
-  <!-- 设置栏：水平一排，点击「设置」展开 -->
-  <div id="settings-bar" style="display:none">
+  <!-- 设置栏：常驻水平一排（不再弹出） -->
+  <div id="settings-bar">
     <div class="sb-group">
       <span class="sb-group-label">外观</span>
       <label class="sb-label">主题</label>
