@@ -1,7 +1,7 @@
 # clio — 架构文档
 
-**版本：** 0.1 · 2026-12-19  
-**定位：** Claude Code 本机会话只读浏览器，Tauri 2 / Rust 重写版，替代 Electron 版 sesward。
+**版本：** 0.2 · 2026-12-19  
+**定位：** AI CLI 会话浏览器（Claude Code 优先，Codex 等后续接入），Tauri 2 / Rust 实现，替代 Electron 版 sesward。
 
 ---
 
@@ -9,46 +9,52 @@
 
 | 目标 | 说明 |
 |------|------|
-| 安装包 ≤ 20 MB | WebView2 系统级，不打包 Chromium |
-| 只读浏览 | 不发 prompt、不调 Claude SDK；终端 resume 是唯一"写"操作 |
+| 安装包 ≤ 20 MB | WebView2（Windows）/ WKWebView（macOS）/ WebKitGTK（Linux）系统级，不打包 |
+| 只读浏览 | 不发 prompt、不调 SDK；终端 resume 是唯一交互出口 |
+| 多工具适配 | 统一数据模型 + 适配器模式，接入 Codex 等新工具不改核心与展示层 |
+| 未来远程能力 | 所有接口 async 签名，本地文件实现可平滑替换为远程/同步实现 |
 | 零额外运行时 | 不依赖 Node.js、named pipe server、SQLite |
-| Windows 优先 | 目标平台 Windows 10+；macOS/Linux 后续再说 |
 
 ---
 
-## 2. 整体架构
+## 2. 分层总览
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  WebView2 窗口（系统级，不打包 Chromium）                │
-│                                                          │
-│  ┌────────────────────────────────────────────────────┐  │
-│  │  前端（ui/）                                        │  │
-│  │  HTML + TypeScript + Vite                           │  │
-│  │                                                     │  │
-│  │  app.ts           会话列表、消息区、标签页           │  │
-│  │  pure.ts          纯函数（时间格式化、文字处理）      │  │
-│  │  message-render.ts 消息气泡渲染（highlight.js）      │  │
-│  │  settings.ts      设置面板、主题、字体               │  │
-│  │  session-view.ts  SessionViewState（消息窗口状态）   │  │
-│  │                                                     │  │
-│  │  invoke('list_sessions', ...)  ←─ Tauri IPC         │  │
-│  └───────────────────┬────────────────────────────────┘  │
-│                      │ Tauri IPC（无 HTTP，无 WebSocket）  │
-│  ┌───────────────────▼────────────────────────────────┐  │
-│  │  Rust 后端（src-tauri/）                             │  │
-│  │                                                     │  │
-│  │  commands.rs      Tauri command 入口（11 个）        │  │
-│  │  session.rs       JSONL 读取、目录扫描、全文搜索      │  │
-│  │  lib.rs           Tauri Builder 配置                 │  │
-│  │  main.rs          进程入口                           │  │
-│  └───────────────────┬────────────────────────────────┘  │
-└─────────────────────-│─────────────────────────────────-─┘
-                       │ std::fs / BufReader
-              %USERPROFILE%\.claude\projects\
-              └── <cwd-encoded>/
-                  └── <sessionId>.jsonl
+│  Layer 1 · 展示层  (ui/ — TypeScript / Vite)             │
+│  会话列表、消息气泡、标签页、搜索、主题/字体/过滤设置     │
+│  只知道统一接口，不知道数据来自哪个工具                   │
+└──────────────────┬──────────────────────────────────────┘
+                   │ invoke(command, args)
+┌──────────────────▼──────────────────────────────────────┐
+│  Layer 2 · 命令层  (src-tauri/src/commands/)             │
+│  Tauri commands：参数校验、错误转 String、类型序列化     │
+│  不含业务逻辑，只做委派                                  │
+└──────────────────┬──────────────────────────────────────┘
+                   │ 函数调用
+┌──────────────────▼──────────────────────────────────────┐
+│  Layer 3 · 核心逻辑层  (src-tauri/src/core/)            │
+│  统一数据模型：Session / Message / SearchHit / TokenUsage│
+│  业务接口：SessionStore trait（async）                   │
+│  业务规则：分页游标、排序、过滤、sidecar 元数据           │
+└──────────────────┬──────────────────────────────────────┘
+                   │ trait SessionStore 实现
+┌──────────────────▼──────────────────────────────────────┐
+│  Layer 4 · 模型适配层  (src-tauri/src/adapters/)        │
+│  ClaudeAdapter   — 读 ~/.claude/projects/*.jsonl        │
+│  CodexAdapter   — （未来）                               │
+│  每个适配器把工具私有格式翻译成统一模型                   │
+└──────────────────┬──────────────────────────────────────┘
+                   │ trait Storage 实现
+┌──────────────────▼──────────────────────────────────────┐
+│  Layer 5 · 系统适配层  (src-tauri/src/storage/)         │
+│  Storage trait（async）：read/write/list/meta/watch     │
+│  LocalStorage — std::fs，跨平台路径（dirs crate）        │
+│  RemoteStorage — （未来）HTTP/WebSocket/云同步           │
+└─────────────────────────────────────────────────────────┘
 ```
+
+**依赖方向自上而下单向**：展示层 → 命令层 → 核心层 → 适配层 → 存储层。反向依赖为零；核心层不 `use` 任何适配器具体类型，只通过 `Arc<dyn SessionStore>` 与 `Arc<dyn Storage>` 组合。
 
 ---
 
@@ -56,169 +62,191 @@
 
 ```
 clio/
-├── README.md
-├── .gitignore
-│
-├── src-tauri/                  Rust 后端
-│   ├── Cargo.toml              依赖声明（tauri 2、serde、walkdir、notify、memmap2）
-│   ├── Cargo.lock
-│   ├── build.rs                tauri-build 构建脚本
-│   ├── tauri.conf.json         Tauri 应用配置（窗口、bundle、CSP）
-│   ├── capabilities/
-│   │   └── default.json        Tauri 2 权限声明
+├── ARCHITECTURE.md
+├── src-tauri/
+│   ├── Cargo.toml
+│   ├── tauri.conf.json
+│   ├── capabilities/default.json
 │   └── src/
-│       ├── main.rs             进程入口（windows_subsystem = "windows"）
-│       ├── lib.rs              Tauri Builder + command 注册
-│       ├── session.rs          JSONL 读取核心逻辑
-│       └── commands.rs         前端可调用的 Tauri commands
-│
-└── ui/                         前端
-    ├── package.json            Vite + TypeScript + @tauri-apps/api
-    ├── vite.config.ts          构建配置（outDir → ../dist）
+│       ├── main.rs               进程入口
+│       ├── lib.rs                 Tauri Builder + 依赖注入
+│       ├── commands/mod.rs        Layer 2 — Tauri commands
+│       ├── core/
+│       │   ├── mod.rs
+│       │   ├── model.rs           Layer 3 — 统一数据模型
+│       │   └── store.rs           Layer 3 — SessionStore trait
+│       ├── adapters/
+│       │   ├── mod.rs
+│       │   └── claude.rs          Layer 4 — Claude JSONL 适配器
+│       └── storage/
+│           ├── mod.rs             Layer 5 — Storage trait
+│           └── local.rs           LocalStorage 实现
+└── ui/
+    ├── package.json               Vite + TS + @tauri-apps/api
+    ├── vite.config.ts
     ├── tsconfig.json
-    └── src/
-        ├── index.html          主 HTML（待从 sesward 迁移）
-        ├── app.ts              主逻辑（待迁移）
-        ├── pure.ts             纯函数（待迁移）
-        ├── message-render.ts   消息渲染（待迁移）
-        ├── settings.ts         设置面板（待迁移）
-        └── session-view.ts     状态机（待迁移）
+    └── src/                       Layer 1 —（迁移中）
 ```
 
 ---
 
-## 4. 前后端接口（Tauri Commands）
+## 4. 关键接口
 
-前端通过 `invoke(name, args)` 调用，对应 sesward 的 `window.sesward.*` bridge。
+### 4.1 统一数据模型（core/model.rs）— 分层模型策略
 
-| Command | 参数 | 返回 | 说明 |
-|---------|------|------|------|
-| `list_sessions` | `includeArchived?`, `search?` | `SessionSummary[]` | 扫描 JSONL 目录，按 lastModified 降序 |
-| `get_messages` | `sessionId`, `cursor?`, `pageSize?` | `MessagePage` | offset 分页读取消息 |
-| `get_last_messages` | `sessionId`, `count?` | `MessagePage` | 从文件末尾反向读最新 N 条 |
-| `get_usage` | `sessionId` | `TokenUsage` | 累加 input/output/cache token 用量 |
-| `search_messages` | `query`, `limit?` | `SearchHit[]` | 跨会话全文搜索（JSONL 行扫描） |
-| `rename_session` | `sessionId`, `title` | `bool` | 写 JSON sidecar（待实现） |
-| `tag_session` | `sessionId`, `tag?` | `bool` | 写 JSON sidecar（待实现） |
-| `archive_session` | `sessionId`, `archived` | `bool` | 写 JSON sidecar（待实现） |
-| `open_path` | `dirPath` | `bool` | 在资源管理器打开目录 |
-| `resume_command` | `sessionId` | `String` | 返回 `claude --resume <id>` 字符串 |
-| `open_in_terminal` | `sessionId`, `cwd` | `bool` | 打开 cmd.exe 并执行 resume |
+核心模型 = 最小公约数字段 + `extra` 扩展字段：
 
----
+```rust
+pub struct Session {
+    pub id: String,                 // "claude:<sessionId>" — 全局唯一
+    pub source: String,             // "claude" / "codex" / ...
+    pub native_id: String,          // 工具原始 id
+    pub cwd: String,
+    pub first_prompt: Option<String>,
+    pub last_modified: u64,         // Unix ms
+    pub created_at: u64,
+    pub archived: bool,
+    pub tags: Vec<String>,
+    pub custom_title: Option<String>,
+    pub file_size: u64,
+    pub is_human_initiated: bool,
+    pub extra: HashMap<String, serde_json::Value>,
+    //     ^ Claude 放 gitBranch/tokenUsage；Codex 放 model/cost…
+}
 
-## 5. 数据流
-
-### 5.1 会话列表加载
-
-```
-前端 app.ts                   Rust session.rs
-─────────────────────────────────────────────────────
-invoke('list_sessions')  →    WalkDir(%USERPROFILE%/.claude/projects)
-                              对每个 .jsonl：
-                                fs::metadata → file_size, last_modified
-                                BufReader 扫描 → cwd, first_prompt, created_at
-                              sort by last_modified desc
-                         ←    Vec<SessionSummary>
-```
-
-### 5.2 消息加载（尾页优先）
-
-```
-前端 app.ts                   Rust session.rs
-─────────────────────────────────────────────────────
-invoke('get_last_messages',
-  { sessionId, count: 200 })  →  find_session_path(sessionId)
-                                  BufReader 顺序读全部消息行
-                                  取末尾 200 条
-                              ←  MessagePage { messages, hasMore, totalCount }
-
-// 滚动到顶部时加载更早消息
-invoke('get_messages',
-  { sessionId, cursor })      →  decode base64 cursor → offset
-                                  跳过 offset 行，取 pageSize 条
-                              ←  MessagePage
-```
-
-### 5.3 全文搜索
-
-```
-前端                          Rust session.rs
-─────────────────────────────────────────────────────
-invoke('search_messages',
-  { query, limit: 30 })       →  WalkDir 遍历所有 .jsonl
-                                  每行 to_lowercase().contains(query)
-                                  命中则截取前 200 字符作 snippet
-                              ←  Vec<SearchHit>
-```
-
----
-
-## 6. JSONL 格式说明
-
-Claude Code 写入的每行 JSON 有以下关键字段：
-
-```jsonc
-{
-  "type": "summary" | "message",   // summary = 会话头部信息
-  "uuid": "...",
-  "sessionId": "...",
-  "timestamp": 1234567890123,       // Unix ms
-  "cwd": "/path/to/project",        // 仅出现在 summary 行
-  "gitBranch": "main",
-  "message": {
-    "role": "user" | "assistant",
-    "content": "..." | [{"type":"text","text":"..."}],
-    "usage": {
-      "input_tokens": 100,
-      "output_tokens": 200,
-      "cache_read_input_tokens": 50,
-      "cache_creation_input_tokens": 0
-    }
-  }
+pub enum MessageContent {
+    Text(String),                   // 大多数消息
+    Blocks(Vec<ContentBlock>),      // tool_use / tool_result / thinking
 }
 ```
 
-工具调用（`tool_use` / `tool_result`）在 content 数组里，`session.rs` 目前只提取 `type=text` 的部分。完整工具调用展示需要在 `extract_text` 里处理 `tool_use` / `tool_result` 条目（后续迭代）。
+展示层根据 `session.source` 决定如何解读 `extra`（如 Claude 的 gitBranch 徽章）。新增工具不需要动核心模型。
+
+### 4.2 SessionStore trait（core/store.rs）
+
+```rust
+#[async_trait]
+pub trait SessionStore: Send + Sync {
+    fn source(&self) -> &'static str;
+    async fn list_sessions(&self, opts: &ListOpts) -> Result<Vec<Session>>;
+    async fn get_messages(&self, native_id: &str, cursor: Option<&str>, page_size: usize)
+        -> Result<MessagePage>;
+    async fn get_last_messages(&self, native_id: &str, count: usize) -> Result<MessagePage>;
+    async fn get_usage(&self, native_id: &str) -> Result<TokenUsage>;
+    async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>>;
+    fn sidecar_path(&self, native_id: &str) -> Result<PathBuf>;
+    fn resume_command(&self, native_id: &str) -> Option<String>;   // 可选能力
+}
+```
+
+全 async：当前实现是同步文件 I/O 包在 async 签名里，未来接远程会话不需要改接口。
+
+### 4.3 Storage trait（storage/mod.rs）
+
+```rust
+#[async_trait]
+pub trait Storage: Send + Sync {
+    async fn read_lines(&self, path: &Path) -> Result<Vec<String>>;
+    async fn write_file(&self, path: &Path, content: &[u8]) -> Result<()>;  // 原子写
+    async fn read_file(&self, path: &Path) -> Result<Vec<u8>>;
+    async fn exists(&self, path: &Path) -> bool;
+    async fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
+    async fn file_meta(&self, path: &Path) -> Result<FileMeta>;
+    fn home_dir(&self) -> PathBuf;             // dirs::home_dir() 跨平台
+    fn app_data_dir(&self, app: &str) -> PathBuf;
+}
+```
+
+`LocalStorage` 用 `dirs` crate 解决 Windows/macOS/Linux 的 home 与 data 目录差异；写入走 tmp→rename 原子操作。远程/云同步未来在 Layer 5 增加实现即可。
 
 ---
 
-## 7. 元数据持久化（待实现）
+## 5. 前后端接口（Tauri Commands）
 
-rename / tag / archive 目前是 no-op stub。计划存为每个会话的 JSON sidecar：
+| Command | 参数 | 返回 |
+|---------|------|------|
+| `list_sessions` | `includeArchived?`, `search?`, `humanOnly?` | `Session[]` |
+| `get_messages` | `nativeId`, `cursor?`, `pageSize?` | `MessagePage` |
+| `get_last_messages` | `nativeId`, `count?` | `MessagePage` |
+| `get_usage` | `nativeId` | `TokenUsage` |
+| `search_messages` | `query`, `limit?` | `SearchHit[]` |
+| `rename_session` | `nativeId`, `title` | `bool` |
+| `tag_session` | `nativeId`, `tag?` | `bool` |
+| `archive_session` | `nativeId`, `archived` | `bool` |
+| `open_path` | `dirPath` | `bool` |
+| `resume_command` | `nativeId` | `String` |
+| `open_in_terminal` | `nativeId`, `cwd` | `bool` |
+
+依赖注入：`lib.rs` 里 `tauri::Builder::manage(AppState { store, storage })`，commands 通过 `State<AppState>` 取 `Arc<dyn SessionStore>`。换适配器只改这一处组装代码。
+
+---
+
+## 6. 数据流示例（会话列表）
 
 ```
-%USERPROFILE%\.claude\projects\<dir>\<sessionId>.clio.json
+invoke('list_sessions')
+  → commands::list_sessions(state, opts)     Layer 2 校验/委派
+  → store.list_sessions(&opts)               dyn SessionStore 分发
+  → ClaudeAdapter::list_sessions             Layer 4 翻译 Claude 私有格式
+      storage.file_meta(path)                Layer 5 跨平台元数据
+      storage.read_lines(path)               Layer 5 读 JSONL
+      read_sidecar_meta(native_id)           Layer 4 读 .clio.json
+      → 组装统一 Session（extra 放 gitBranch…）
+  ← Vec<Session> → serde 序列化 → 前端 JSON
+```
+
+---
+
+## 7. 元数据持久化
+
+rename / tag / archive 写到与 JSONL 同目录的 sidecar：
+
+```
+<home>/.claude/projects/<dir>/<sessionId>.clio.json
 {
-  "customTitle": "...",
-  "tags": ["foo", "bar"],
+  "customTitle": "重构调研",
+  "tags": ["rust", "p0"],
   "archived": false
 }
 ```
 
-这样不污染 Claude Code 的 JSONL，也不需要额外数据库。
+不污染 Claude Code 的 JSONL，不需要数据库；核心层 `write_sidecar_field` 读-改-写，适配器只需提供路径。
 
 ---
 
-## 8. 与 sesward（Electron 版）的对比
+## 8. 扩展路径
 
-| 维度 | sesward (Electron) | clio (Tauri 2) |
-|------|--------------------|----------------|
-| 安装包 | ~90 MB（已瘦身）| ~10–20 MB（预估）|
-| 运行时 | Chromium + Node.js | WebView2（系统级）|
-| 后端进程 | Node server（named pipe） | 无独立进程 |
-| 读写能力 | 有输入框、turn runner、SDK | 纯只读（resume 在终端） |
-| 数据存储 | SQLite + JSONL | 纯 JSONL + sidecar JSON |
-| 状态 | 生产可用 | 开发中（骨架阶段） |
+| 需求 | 改动范围 |
+|------|---------|
+| 接入 Codex | 新增 `adapters/codex.rs` 实现 `SessionStore`；组装处（lib.rs）注册 |
+| 多工具同显 | `AppState.store` 改为 `Vec<Arc<dyn SessionStore>>`，核心层聚合排序 |
+| 远程会话/同步 | `storage/` 新增 `RemoteStorage` 实现 `Storage` trait |
+| macOS/Linux | Layer 5 的 `dirs` 已跨平台；Layer 1 CSS 兼容 WKWebView；构建走对应平台 |
+| 文件监听自动刷新 | Layer 5 增加 `watch()` + notify crate，命令层发 Tauri event |
 
 ---
 
-## 9. 下一步迭代
+## 9. 与 sesward（Electron 版）的对比
+
+| 维度 | sesward | clio |
+|------|---------|------|
+| 安装包 | ~90 MB | ~10–20 MB（预估） |
+| 渲染引擎 | 自带 Chromium | 系统级 WebView（跨平台） |
+| 后端进程 | Node server（named pipe） | 同进程 Rust |
+| 数据访问 | SQLite + JSONL 双写 | 纯 JSONL + sidecar |
+| 多工具支持 | 无（Claude 专用，格式耦合） | 适配器模式，核心层工具无关 |
+| 远程能力 | 无 | 接口层已留 async 扩展位 |
+| 状态 | 生产可用（存量冻结） | 开发中 |
+
+---
+
+## 10. 迭代路线
 
 | 阶段 | 任务 |
 |------|------|
-| P0 | `cargo check` 通过，`cargo tauri dev` 能启动（需安装 Tauri CLI） |
-| P1 | 迁移前端：复制 sesward renderer，`window.sesward.*` → `invoke(...)` |
-| P2 | 实现元数据 sidecar（rename / tag / archive） |
-| P3 | 实现 file watcher（`notify` crate），会话列表自动刷新 |
+| P0 | `cargo check` 通过；`cargo tauri dev` 启动占位窗口 |
+| P1 | 迁移前端：sesward renderer → ui/src，`window.sesward.*` → `invoke(...)`，DTO 对齐统一模型 |
+| P2 | `MessageContent::Blocks` 完整渲染（tool_use / thinking / diff） |
+| P3 | Storage trait 增加 watch + notify，会话列表与打开会话自动刷新 |
 | P4 | `cargo tauri build` 出 `.msi`，对比体积 |
+| P5 | CodexAdapter 调研与实现 |
