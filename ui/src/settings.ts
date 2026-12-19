@@ -9,8 +9,8 @@ export interface AppSettings {
   filterUserOnly: boolean
   filterArchived: boolean
   fontSize: number
-  fontSans: 'segoe' | 'yahei' | 'system'
-  fontMono: 'cascadia' | 'consolas' | 'courier'
+  fontSans: 'inter' | 'segoe' | 'helvetica' | 'yahei' | 'pingfang' | 'system'
+  fontMono: 'jetbrains' | 'cascadia' | 'fira' | 'consolas' | 'sourcecodepro' | 'courier'
   tagPalette: number[]
 }
 
@@ -20,26 +20,32 @@ export const DEFAULT_SETTINGS: AppSettings = {
   filterUserOnly: true,
   filterArchived: false,
   fontSize: 13,
-  fontSans: 'segoe',
-  fontMono: 'cascadia',
+  fontSans: 'inter',
+  fontMono: 'jetbrains',
   tagPalette: [210, 155, 45, 320],
 }
 
 const FONT_SANS_MAP: Record<string, string> = {
-  segoe:  '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif, "Segoe UI Emoji"',
-  yahei:  '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif, "Segoe UI Emoji"',
-  system: 'system-ui, -apple-system, "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
+  inter:    '"Inter", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif',
+  segoe:    '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif, "Segoe UI Emoji"',
+  helvetica:'"Helvetica Neue", Helvetica, Arial, "Microsoft YaHei UI", sans-serif',
+  yahei:    '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif, "Segoe UI Emoji"',
+  pingfang: '"PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif',
+  system:   'system-ui, -apple-system, "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
 }
 
 const FONT_MONO_MAP: Record<string, string> = {
-  cascadia: '"Cascadia Code", "Cascadia Mono", Consolas, "Courier New", "Microsoft YaHei UI", monospace',
-  consolas: 'Consolas, "Cascadia Code", "Courier New", "Microsoft YaHei UI", monospace',
-  courier:  '"Courier New", Consolas, "Microsoft YaHei UI", monospace',
+  jetbrains:    '"JetBrains Mono", "Cascadia Code", Consolas, "Courier New", "Microsoft YaHei UI", monospace',
+  cascadia:     '"Cascadia Code", "Cascadia Mono", Consolas, "Courier New", "Microsoft YaHei UI", monospace',
+  fira:         '"Fira Code", "Cascadia Code", Consolas, "Courier New", "Microsoft YaHei UI", monospace',
+  consolas:     'Consolas, "Cascadia Code", "Courier New", "Microsoft YaHei UI", monospace',
+  sourcecodepro:'"Source Code Pro", Consolas, "Courier New", "Microsoft YaHei UI", monospace',
+  courier:      '"Courier New", Consolas, "Microsoft YaHei UI", monospace',
 }
 
 export function applyFonts(settings: AppSettings): void {
-  const sans = FONT_SANS_MAP[settings.fontSans] ?? FONT_SANS_MAP['segoe']!
-  const mono = FONT_MONO_MAP[settings.fontMono] ?? FONT_MONO_MAP['cascadia']!
+  const sans = FONT_SANS_MAP[settings.fontSans] ?? FONT_SANS_MAP['inter']!
+  const mono = FONT_MONO_MAP[settings.fontMono] ?? FONT_MONO_MAP['jetbrains']!
   document.documentElement.style.setProperty('--font-sans', sans)
   document.documentElement.style.setProperty('--font-mono', mono)
 }
@@ -299,13 +305,13 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
   })
 
   wireSettingsSelect('settings-font-sans', (val) => {
-    appSettings.fontSans = val as 'segoe' | 'yahei' | 'system'
+    appSettings.fontSans = val as AppSettings['fontSans']
     applyFonts(appSettings)
     saveSettings(appSettings)
   })
 
   wireSettingsSelect('settings-font-mono', (val) => {
-    appSettings.fontMono = val as 'cascadia' | 'consolas' | 'courier'
+    appSettings.fontMono = val as AppSettings['fontMono']
     applyFonts(appSettings)
     saveSettings(appSettings)
   })

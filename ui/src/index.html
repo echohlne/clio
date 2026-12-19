@@ -14,15 +14,15 @@
                    "Microsoft YaHei UI", monospace;
 
       /* ── 深色主题（蓝紫 · 提亮一档，不再纯黑）── */
-      --bg:        #13131a;
-      --bg-alt:    #1c1c26;
-      --bg-input:  #22222f;
-      --bg-hover:  #282838;
+      --bg:        #1a1a24;
+      --bg-alt:    #21212e;
+      --bg-input:  #272734;
+      --bg-hover:  #2d2d3e;
       --bg-select: #1e2240;
-      --bg-code:   #0f0f18;
+      --bg-code:   #161620;
       --bg-msg-user:  #1a1d35;
       --bg-msg-asst:  #1c1c26;
-      --border:    #282832;
+      --border:    #2e2e3c;
       --border-mid:#38384a;
       --border-sub:#48485a;
       --text:      #e2e2f0;
@@ -808,14 +808,15 @@
       width: 36px;
       height: 36px;
       border-radius: 50%;
-      background: var(--bg-alt);
-      border: 1px solid var(--border-mid);
-      color: var(--text);
+      background: color-mix(in srgb, var(--accent) 25%, var(--bg-alt));
+      border: 1.5px solid var(--accent);
+      color: var(--accent);
       cursor: pointer;
       display: none;
       align-items: center;
       justify-content: center;
       font-size: 1.23rem;
+      font-weight: 600;
       box-shadow: 0 2px 12px rgba(0,0,0,0.25);
       transition: opacity 0.2s, transform 0.2s, background 0.15s;
       z-index: 100;
@@ -823,7 +824,8 @@
     .scroll-bottom-btn.visible { display: flex; }
     .scroll-bottom-btn:hover {
       transform: translateY(-2px);
-      background: var(--bg-hover);
+      background: var(--accent);
+      color: var(--accent-on);
     }
     .scroll-bottom-btn.has-unread {
       background: var(--accent);
@@ -1575,14 +1577,20 @@
       <input type="range" id="settings-fontsize" class="sb-slider" min="11" max="16" step="1" value="13" />
       <span id="settings-fontsize-val" class="sb-slider-val">13px</span>
       <select id="settings-font-sans" class="sb-select">
+        <option value="inter">Inter</option>
         <option value="segoe">Segoe UI</option>
+        <option value="helvetica">Helvetica Neue</option>
         <option value="yahei">微软雅黑</option>
-        <option value="system">系统</option>
+        <option value="pingfang">PingFang SC</option>
+        <option value="system">系统默认</option>
       </select>
       <select id="settings-font-mono" class="sb-select">
-        <option value="cascadia">Cascadia</option>
+        <option value="jetbrains">JetBrains Mono</option>
+        <option value="cascadia">Cascadia Code</option>
+        <option value="fira">Fira Code</option>
         <option value="consolas">Consolas</option>
-        <option value="courier">Courier</option>
+        <option value="sourcecodepro">Source Code Pro</option>
+        <option value="courier">Courier New</option>
       </select>
     </div>
     <div class="sb-sep"></div>
