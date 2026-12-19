@@ -246,21 +246,23 @@
     #session-list::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 2px; opacity: 0.5; }
 
     .session-item {
-      padding: 10px 14px;
+      padding: 9px 12px 9px 10px;
       cursor: pointer;
-      border-bottom: 1px solid var(--border);
+      border-bottom: none;
       border-left: 2px solid transparent;
+      border-radius: 6px;
+      margin: 0 6px;
       transition: background 0.15s ease;
     }
     .session-item:hover { background: var(--bg-hover); }
     .session-item.selected {
-      background: var(--bg-select);
-      border-left-color: var(--accent);
+      background: color-mix(in srgb, var(--sel) 12%, transparent);
+      border-left-color: var(--sel);
     }
     .session-item.archived { opacity: 0.45; }
 
     .session-title {
-      font-size: var(--base-font-size, 13px);
+      font-size: 1rem;
       font-weight: 500;
       letter-spacing: -0.1px;
       white-space: nowrap;
@@ -269,20 +271,22 @@
       color: var(--text);
     }
     .session-cwd {
-      font-size: 0.88rem;
+      font-size: 0.82rem;
       color: var(--text-dim);
-      margin-top: 2px;
+      margin-top: 3px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      font-family: var(--font-mono);
     }
     .session-meta {
       display: flex;
       align-items: center;
-      gap: 5px;
+      flex-wrap: wrap;
+      gap: 4px;
       margin-top: 5px;
     }
-    .session-time { font-size: 0.85rem; color: var(--text-sub); }
+    .session-time { font-size: 0.8rem; color: var(--text-sub); font-variant-numeric: tabular-nums; }
     .session-tag {
       font-size: 0.77rem;
       font-weight: 500;
@@ -301,71 +305,45 @@
     }
 
     #session-header {
-      padding: 10px 16px 10px 20px;
+      padding: 12px 20px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
-      min-height: 52px;
       display: flex;
       flex-direction: column;
       justify-content: center;
+      gap: 2px;
     }
     #session-header-title {
-      font-size: calc(var(--base-font-size, 13px) + 1px);
+      font-size: 1.1rem;
       font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       letter-spacing: -0.2px;
-      border-left: 3px solid var(--accent);
-      padding-left: 10px;
     }
     #session-header-cwd {
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       color: var(--text-dim);
-      margin-top: 2px;
-      padding-left: 13px;
       font-family: var(--font-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     #message-area {
       flex: 1;
       overflow-y: auto;
-      padding: 20px 20px 12px;
+      padding: 20px 24px 24px;
     }
-    #message-area::-webkit-scrollbar { width: 3px; }
+    #message-area::-webkit-scrollbar { width: 4px; }
     #message-area::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 2px; }
 
     @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(4px); }
+      from { opacity: 0; transform: translateY(3px); }
       to   { opacity: 1; transform: none; }
     }
 
-    .msg {
-      max-width: 760px;
-      margin: 0 auto 10px;
-      padding: 12px 16px;
-      border-radius: 10px;
-      font-size: calc(var(--base-font-size, 13px) + 0.5px);
-      line-height: 1.65;
-      white-space: pre-wrap;
-      word-break: break-word;
-      font-family: var(--font-sans);
-      animation: fadeIn 0.15s ease;
-    }
-    .msg.user {
-      background: var(--bg-msg-user);
-      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-    }
-    .msg.assistant {
-      background: var(--bg-msg-asst);
-    }
-    .msg.system {
-      background: transparent;
-      color: var(--text-dim);
-      font-size: 0.85rem;
-      padding: 4px 8px;
-      border-radius: 4px;
-    }
+    /* ── 旧 .msg 定义已移入 T3.x 段，此处只保留 injected/system 样式 ── */
     .msg.system.injected {
       border-left: 2px solid var(--border-mid);
       margin: 2px 0;
@@ -374,16 +352,16 @@
     .injected-summary {
       cursor: pointer;
       user-select: none;
-      font-size: 11px;
+      font-size: 0.82rem;
       color: var(--text-sub);
       list-style: none;
     }
     .injected-summary::-webkit-details-marker { display: none; }
-    .injected-summary::before { content: '▶ '; font-size: 9px; }
-    details[open] .injected-summary::before { content: '▼ '; }
+    .injected-summary::before { content: '▶  '; font-size: 0.65rem; }
+    details[open] .injected-summary::before { content: '▼  '; }
     .injected-content {
       margin-top: 6px;
-      font-size: 11px;
+      font-size: 0.82rem;
       font-family: var(--font-mono);
       color: var(--text-sub);
       white-space: pre-wrap;
@@ -394,67 +372,6 @@
       border-radius: 4px;
       padding: 6px 8px;
     }
-
-    /* 消息头：角色 + 时间戳 */
-    .msg-header {
-      font-size: 0.85rem;
-      font-weight: 600;
-      letter-spacing: 0.2px;
-      color: var(--text-sub);
-      margin-bottom: 6px;
-      user-select: none;
-    }
-    .msg.user .msg-header { color: var(--user-hdr); }
-    .msg.assistant .msg-header { color: var(--asst-hdr); }
-
-    /* ── 代码块（等宽字体 + 复制按钮）── */
-    .code-block {
-      position: relative;
-      margin: 10px 0;
-      background: var(--bg-code);
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      border-left: 2px solid var(--accent);
-      overflow: hidden;
-    }
-    .code-lang {
-      font-size: 0.77rem;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      color: var(--text-dim);
-      padding: 4px 12px;
-      background: color-mix(in srgb, var(--bg-alt) 80%, transparent);
-      border-bottom: 1px solid var(--border);
-      font-family: var(--font-mono);
-      text-transform: uppercase;
-    }
-    .code-body {
-      padding: 12px 14px;
-      font-family: var(--font-mono);
-      font-size: 0.92rem;
-      line-height: 1.55;
-      overflow-x: auto;
-      white-space: pre;
-      tab-size: 2;
-    }
-    .code-copy {
-      position: absolute;
-      top: 5px;
-      right: 8px;
-      background: var(--bg-input);
-      border: none;
-      color: var(--text-dim);
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 0.81rem;
-      cursor: pointer;
-      opacity: 0;
-      transition: opacity 0.15s;
-      font-family: var(--font-sans);
-    }
-    .code-block:hover .code-copy { opacity: 0.8; }
-    .code-copy:hover { opacity: 1 !important; }
-    .code-copy.copied { color: var(--green); }
 
     /* ── 右键菜单 ── */
     #ctx-menu {
@@ -834,53 +751,25 @@
     }
     .md-body img { max-width: 100%; border-radius: 6px; }
 
-    /* ── 3. 代码块增强 ── */
+    /* ── 3. 代码块增强（单一定义，移除第一段重复定义）── */
     .code-block {
       position: relative;
       margin: 10px 0;
       background: var(--bg-code);
       border-radius: 8px;
       border: 1px solid var(--border);
+      border-left: 2px solid var(--accent);
       overflow: hidden;
-    }
-    .code-lang {
-      font-size: 0.77rem;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      color: var(--text-dim);
-      padding: 4px 12px;
-      background: color-mix(in srgb, var(--bg-alt) 80%, transparent);
-      border-bottom: 1px solid var(--border);
-      font-family: var(--font-mono);
-      text-transform: uppercase;
     }
     .code-body {
       padding: 12px 14px;
       font-family: var(--font-mono);
-      font-size: 0.92rem;
-      line-height: 1.55;
+      font-size: 0.9rem;
+      line-height: 1.6;
       overflow-x: auto;
       white-space: pre;
       tab-size: 2;
     }
-    .code-copy {
-      position: absolute;
-      top: 5px;
-      right: 8px;
-      background: var(--bg-input);
-      border: none;
-      color: var(--text-dim);
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 0.81rem;
-      cursor: pointer;
-      opacity: 0;
-      transition: opacity 0.15s;
-      font-family: var(--font-sans);
-    }
-    .code-block:hover .code-copy { opacity: 0.8; }
-    .code-copy:hover { opacity: 1 !important; }
-    .code-copy.copied { color: var(--green); }
 
     /* ── 4. hljs 语法高亮 token 色（GitHub Dark 暖绿 + GitHub Light）── */
     .hljs { color: #adbac7; background: transparent; }
@@ -1140,12 +1029,12 @@
       padding: 0 7px;
       min-width: 22px;
       height: 18px;
-      font-size: 0.85rem;
+      font-size: 0.8rem;
       font-weight: 600;
       letter-spacing: 0;
       text-transform: none;
-      color: var(--accent);
-      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--text-sub);
+      background: var(--bg-hover);
       border-bottom: none;
       border-radius: 10px;
       font-variant-numeric: tabular-nums;
@@ -1162,8 +1051,7 @@
     }
     .toolbar-btn-icon {
       min-width: 28px;
-      padding: 5px 6px;
-      font-size: 1.15rem;
+      padding: 4px 6px;
       display: flex;
       align-items: center;
       justify-content: center;
