@@ -1,0 +1,56 @@
+// store.rs — 模型适配层接口（Layer 3 的抽象）
+//
+// 每个 AI 工具一个实现（ClaudeAdapter / CodexAdapter / ...）。
+// 接口全部 async：当前是本地文件实现，未来可平滑替换为远程实现。
+
+use anyhow::Result;
+use async_trait::async_trait;
+
+use super::model::{Message, MessagePage, SearchHit, Session, TokenUsage};
+
+#[derive(Debug, Default, Clone)]
+pub struct ListOpts {
+    pub include_archived: bool,
+    pub search: Option<String>,
+    /// 只看人类在终端发起的会话
+    pub human_only: bool,
+}
+
+#[async_trait]
+pub trait SessionStore: Send + Sync {
+    /// 工具标识（写入 Session.source）
+    fn source(&self) -> &'static str;
+
+    /// 列出会话（按 lastModified 降序由核心层保证）
+    async fn list_sessions(&self, opts: &ListOpts) -> Result<Vec<Session>>;
+
+    /// 分页读取消息（cursor 为 None 时从头开始）
+    async fn get_messages(
+        &self,
+        native_id: &str,
+        cursor: Option<&str>,
+        page_size: usize,
+    ) -> Result<MessagePage>;
+
+    /// 从尾部反向读最新 N 条（首屏加载）
+    async fn get_last_messages(&self, native_id: &str, count: usize) -> Result<MessagePage>;
+
+    /// 会话累计 token 用量
+    async fn get_usage(&self, native_id: &str) -> Result<TokenUsage>;
+
+    /// 会话内 + 跨会话全文搜索
+    async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>>;
+
+    // ── 元数据（核心层持久化，适配器只需提供 sidecar 路径）───────────────────
+
+    /// 元数据 sidecar 路径（<sessionId>.clio.json）
+    fn sidecar_path(&self, native_id: &str) -> anyhow::Result<std::path::PathBuf>;
+
+    // ── 可选能力 ──────────────────────────────────────────────────────────────
+
+    /// 打开终端并 resume（只有具备 CLI 的工具支持；默认不支持）
+    fn resume_command(&self, native_id: &str) -> Option<String> {
+        let _ = native_id;
+        None
+    }
+}
