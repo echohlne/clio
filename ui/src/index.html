@@ -29,9 +29,10 @@
       --border-sub:#3d444d;
       --text:      #e6edf3;
       --text-dim:  #7d8590;
-      --text-sub:  #545d68;
+      --text-sub:  #6e7681;
       --text-muted:#adbac7;
       --accent:    #3fb950;
+      --sel:       #4493f8;
       --accent-on: #0d1117;
       --green:     #3fb950;
       --red:       #f85149;
@@ -58,9 +59,10 @@
       --border-sub:#8c959f;
       --text:      #1f2328;
       --text-dim:  #636c76;
-      --text-sub:  #8c959f;
+      --text-sub:  #6e7781;
       --text-muted:#424a53;
       --accent:    #1a7f37;
+      --sel:       #0969da;
       --accent-on: #ffffff;
       --green:     #1a7f37;
       --red:       #cf222e;
@@ -74,7 +76,7 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    html { -webkit-text-size-adjust: 100%; }
+    html { -webkit-text-size-adjust: 100%; font-size: var(--base-font-size, 13px); }
 
     body {
       font-family: var(--font-sans);
@@ -84,7 +86,7 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      font-size: var(--base-font-size, 13px);
+      font-size: 1rem;
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
     }
@@ -646,41 +648,45 @@
        工业级 UI 升级（T3.x 视觉打磨）
        ════════════════════════════════════════════════════════════════════ */
 
-    /* ── 1. 消息气泡布局：头像 + 主体 ── */
+    /* ── 1. 消息布局：transcript 式（全宽行 + 头像 + 主体，只读浏览器更专业）── */
     #message-area {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 14px;
     }
     .msg {
-      max-width: 100%;
-      margin: 0;
-      padding: 12px 16px;
-      border-radius: 10px;
-      font-size: calc(var(--base-font-size, 13px) + 0.5px);
-      line-height: 1.65;
-      word-break: break-word;
+      max-width: 920px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 2px 0;
+      font-size: 1rem;
+      line-height: 1.7;
+      overflow-wrap: break-word;
       font-family: var(--font-sans);
-      animation: fadeIn 0.15s ease;
       display: flex;
-      gap: 10px;
+      gap: 12px;
       align-items: flex-start;
     }
     .msg.user {
       background: transparent;
-      align-self: flex-end;
-      max-width: 76%;
-      flex-direction: row-reverse;
-      background: color-mix(in srgb, var(--accent) 12%, var(--bg-msg-user));
-      border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-      border-radius: 14px 14px 6px 14px;
     }
     .msg.assistant {
-      background: var(--bg-msg-asst);
-      align-self: stretch;
+      background: transparent;
+    }
+    .msg-body-wrap {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+    }
+    .msg.user .msg-body-wrap {
+      background: color-mix(in srgb, var(--accent) 7%, transparent);
+      border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    .msg.assistant .msg-body-wrap {
+      background: var(--bg-alt);
       border: 1px solid var(--border);
-      border-radius: 14px 14px 14px 6px;
-      max-width: 92%;
+      border-left: 2px solid color-mix(in srgb, var(--sel) 35%, transparent);
     }
     .msg.system {
       background: transparent;
@@ -694,54 +700,54 @@
     }
 
     .msg.user + .msg.assistant,
-    .msg.assistant + .msg.user { margin-top: 6px; }
+    .msg.assistant + .msg.user { margin-top: 4px; }
 
     /* 角色头像 */
     .msg-avatar {
       width: 28px;
       height: 28px;
-      border-radius: 50%;
+      border-radius: 6px;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 0.77rem;
+      font-size: 0.72rem;
       font-weight: 700;
       user-select: none;
-      margin-top: 2px;
+      margin-top: 12px;
+      letter-spacing: 0.3px;
     }
     .msg.user .msg-avatar {
-      background: color-mix(in srgb, var(--accent) 20%, transparent);
-      color: var(--accent);
+      background: color-mix(in srgb, var(--sel) 18%, transparent);
+      color: var(--sel);
+      border: 1px solid color-mix(in srgb, var(--sel) 28%, transparent);
     }
     .msg.assistant .msg-avatar {
-      background: color-mix(in srgb, var(--green) 16%, transparent);
-      color: var(--green);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
     }
-
-    .msg-body-wrap {
-      flex: 1;
-      min-width: 0;
-    }
-    .msg.user .msg-body-wrap { min-width: 0; }
 
     /* 消息头：角色 + 时间戳 */
     .msg-header {
-      font-size: 0.81rem;
+      font-size: 0.8rem;
       font-weight: 600;
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
+      letter-spacing: 0.3px;
       color: var(--text-sub);
-      margin-bottom: 5px;
+      margin-bottom: 6px;
       user-select: none;
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      cursor: pointer;
     }
-    .msg.user .msg-header { color: var(--accent); }
+    .msg.user .msg-header { color: var(--sel); }
     .msg.assistant .msg-header { color: var(--text-dim); }
 
     /* ── 2. Markdown 正文渲染 ── */
     .md-body {
-      font-size: calc(var(--base-font-size, 13px) + 0.5px);
-      line-height: 1.7;
+      font-size: 1rem;
+      line-height: 1.72;
       white-space: normal;
       overflow-wrap: break-word;
     }
@@ -1216,29 +1222,28 @@
       text-align: center;
     }
 
-    /* ── 消息头：角色名加粗，时间更细更小 ── */
+    /* ── 消息头：角色名 + 时间戳（统一覆盖上方重复定义）── */
     .msg-header {
       display: flex;
       align-items: baseline;
-      gap: 5px;
+      gap: 6px;
+      cursor: pointer;
     }
     .msg-role {
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       font-weight: 700;
-      letter-spacing: 0.3px;
+      letter-spacing: 0.2px;
+      text-transform: none;
     }
     .msg-ts {
-      font-size: 0.81rem;
+      font-size: 0.78rem;
       font-weight: 400;
-      opacity: 0.55;
+      opacity: 0.5;
       font-variant-numeric: tabular-nums;
     }
-    .msg.user .msg-role { color: var(--user-hdr); }
-    .msg.assistant .msg-role { color: var(--asst-hdr); }
+    .msg.user .msg-role { color: var(--sel); }
+    .msg.assistant .msg-role { color: var(--accent); }
     .msg.user .msg-ts, .msg.assistant .msg-ts { color: inherit; }
-
-    /* ── 消息折叠 ── */
-    .msg-header { cursor: pointer; }
     .msg-collapse-btn {
       margin-left: auto;
       background: transparent;
@@ -1265,7 +1270,7 @@
 
     /* ── 空状态文案加大、居中更自然 ── */
     .empty-state .hint {
-      font-size: calc(var(--base-font-size, 13px) + 0.5px);
+      font-size: 1rem;
       color: var(--text-sub);
       letter-spacing: 0.1px;
     }
@@ -1859,13 +1864,25 @@
   <div id="toolbar">
     <div class="search-wrap">
       <input id="search-input" type="text" placeholder="搜索会话名称、目录…" />
-      <button id="search-clear" class="search-clear-btn" title="清除搜索" style="display:none">×</button>
+      <button id="search-clear" class="search-clear-btn" title="清除搜索" style="display:none">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
     </div>
-    <button id="refresh-btn" class="toolbar-btn toolbar-btn-icon" title="刷新会话列表 (F5)">↺</button>
+    <button id="refresh-btn" class="toolbar-btn toolbar-btn-icon" title="刷新会话列表 (F5)">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13.5 2.5A6.5 6.5 0 1 0 14.5 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M11 2.5h2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <div class="toolbar-sep"></div>
-    <button id="global-search-btn" class="toolbar-btn" title="全局搜索消息内容 (Ctrl+Shift+F)">⌕ 搜索</button>
-    <button id="task-panel-btn" class="toolbar-btn" title="活跃会话：近 60 秒内有修改的会话 (Ctrl+Shift+T)">⚡ 活跃<span id="task-badge" style="display:none">0</span></button>
-    <button id="settings-btn" class="toolbar-btn toolbar-btn-icon" title="设置 (Ctrl+,)">⚙</button>
+    <button id="global-search-btn" class="toolbar-btn" title="全局搜索消息内容 (Ctrl+Shift+F)">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      搜索
+    </button>
+    <button id="task-panel-btn" class="toolbar-btn" title="活跃会话：近 60 秒内有修改的会话 (Ctrl+Shift+T)">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5v3.5l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      活跃<span id="task-badge" style="display:none">0</span>
+    </button>
+    <button id="settings-btn" class="toolbar-btn toolbar-btn-icon" title="设置 (Ctrl+,)">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M2.93 2.93l1.41 1.41M11.66 11.66l1.41 1.41M2.93 13.07l1.41-1.41M11.66 4.34l1.41-1.41" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
   </div>
 
   <!-- 主体两栏 -->
