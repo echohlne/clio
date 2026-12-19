@@ -7,7 +7,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use std::path::PathBuf;
 
-use super::model::{Message, MessagePage, SearchHit, Session, TokenUsage};
+use super::model::{MessagePage, SearchHit, Session, TokenUsage};
 
 #[derive(Debug, Default, Clone)]
 pub struct ListOpts {
