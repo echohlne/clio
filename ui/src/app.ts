@@ -64,9 +64,6 @@ let lastSessions: SessionSummaryDto[] = []
 /** 活跃会话状态的快捷访问器（selectedId 非空时才调用） */
 function vs() { return getViewState(selectedId!) }
 
-// ── 活跃会话面板状态（T3.6 改造：基于 lastModified 推断活跃）────────────────
-let taskPanelOpen = false
-
 // ── T2.10 标签页状态 ───────────────────────────────────────────────────────
 interface Tab { sessionId: string; title: string }
 const openTabs: Tab[] = []
@@ -161,7 +158,8 @@ function renderSessions(list: SessionSummaryDto[]): void {
   }
   for (const s of list) {
     const li = document.createElement('li')
-    li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '')
+    const isActive = (Date.now() - s.lastModified) < 60_000
+    li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '') + (isActive ? ' active' : '')
     li.dataset['sid'] = s.sessionId
     // 非用户发起的会话加 API 标记（基于 JSONL promptSource 检测）
     // cwd：使用 pure.ts 的 cwdShort 函数（跨平台，保留根前缀）
@@ -176,9 +174,12 @@ function renderSessions(list: SessionSummaryDto[]): void {
     const originBadge = !s.isHumanInitiated
       ? '<span class="session-origin-badge" title="非用户直接发起（工具/子代理/API）">API</span>'
       : ''
+    const activeDot = isActive
+      ? '<span class="session-active-dot" title="活跃中（60s内有修改）"></span>'
+      : ''
     li.innerHTML = `
       <div class="session-title-row">
-        <span class="session-title">${escapeHtml(sessionTitle(s))}</span>
+        ${activeDot}<span class="session-title">${escapeHtml(sessionTitle(s))}</span>
         <span class="session-time session-modified">${relativeTime(s.lastModified)}</span>
       </div>
       <div class="session-cwd" title="${escapeHtml(s.cwd)}">${escapeHtml(cwd)}</div>
@@ -1201,121 +1202,6 @@ document.addEventListener('keydown', (e) => {
 
 const globalSearchBtn = document.getElementById('global-search-btn') as HTMLButtonElement
 globalSearchBtn.addEventListener('click', () => { openGlobalSearch() })
-
-// ── 活跃会话面板（T3.6 改造）────────────────────────────────────────────────
-// 数据来源：lastSessions.lastModified — 60 秒内有修改视为活跃
-// 外部 Claude Code CLI 写入 JSONL 时会更新 lastModified，无需 server 推流
-
-const ACTIVE_THRESHOLD_MS = 60_000  // 60 秒内修改 = 活跃
-
-function getActiveSessions(): SessionSummaryDto[] {
-  const cutoff = Date.now() - ACTIVE_THRESHOLD_MS
-  return lastSessions.filter((s) => s.lastModified >= cutoff)
-    .sort((a, b) => b.lastModified - a.lastModified)
-}
-
-function updateTaskBadge(): void {
-  const badge = document.getElementById('task-badge')
-  if (badge === null) return
-  const count = getActiveSessions().length
-  badge.textContent = String(count)
-  badge.style.display = count > 0 ? 'inline-flex' : 'none'
-}
-
-function renderTaskPanel(): void {
-  const taskList = document.getElementById('task-list')
-  if (taskList === null) return
-
-  const active = getActiveSessions()
-  if (active.length === 0) {
-    taskList.innerHTML = '<div id="task-empty">近 60 秒内无活跃会话</div>'
-    return
-  }
-
-  taskList.innerHTML = ''
-  const now = Date.now()
-
-  for (const s of active) {
-    const item = document.createElement('div')
-    item.className = 'task-item running'
-
-    // 标题行
-    const header = document.createElement('div')
-    header.className = 'task-item-header'
-    const titleEl = document.createElement('span')
-    titleEl.className = 'task-item-title'
-    titleEl.textContent = sessionTitle(s)
-    titleEl.title = sessionTitle(s)
-    const dot = document.createElement('span')
-    dot.className = 'task-status-dot running'
-    header.appendChild(titleEl)
-    header.appendChild(dot)
-    item.appendChild(header)
-
-    // cwd
-    const cwdEl = document.createElement('div')
-    cwdEl.className = 'task-item-tool'
-    cwdEl.textContent = s.cwd
-    cwdEl.title = s.cwd
-    item.appendChild(cwdEl)
-
-    // 最后活动时间
-    const footer = document.createElement('div')
-    footer.className = 'task-item-footer'
-    const timeEl = document.createElement('span')
-    timeEl.className = 'task-item-time'
-    const secAgo = Math.floor((now - s.lastModified) / 1000)
-    timeEl.textContent = secAgo < 5 ? '刚刚' : `${String(secAgo)}s 前`
-    footer.appendChild(timeEl)
-    item.appendChild(footer)
-
-    // 点击跳转到该会话
-    item.style.cursor = 'pointer'
-    item.addEventListener('click', () => {
-      void selectSession(s)
-      closeTaskPanel()
-    })
-
-    taskList.appendChild(item)
-  }
-}
-
-// 每3秒刷新活跃面板（与 loadSessions 同步）
-setInterval(() => {
-  updateTaskBadge()
-  if (taskPanelOpen) renderTaskPanel()
-}, 3000)
-
-function openTaskPanel(): void {
-  const panel = document.getElementById('task-panel')
-  const btn = document.getElementById('task-panel-btn')
-  if (panel === null) return
-  taskPanelOpen = true
-  panel.classList.add('open')
-  btn?.classList.add('active')
-  renderTaskPanel()
-}
-
-function closeTaskPanel(): void {
-  const panel = document.getElementById('task-panel')
-  const btn = document.getElementById('task-panel-btn')
-  if (panel === null) return
-  taskPanelOpen = false
-  panel.classList.remove('open')
-  btn?.classList.remove('active')
-}
-
-document.getElementById('task-panel-btn')?.addEventListener('click', () => {
-  if (taskPanelOpen) { closeTaskPanel() } else { openTaskPanel() }
-})
-document.getElementById('task-panel-close')?.addEventListener('click', closeTaskPanel)
-
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'T') {
-    e.preventDefault()
-    if (taskPanelOpen) { closeTaskPanel() } else { openTaskPanel() }
-  }
-})
 
 // ── 设置面板（T3.9）—— 已抽取至 settings.ts，此处只注入回调 ──────────────────
 
