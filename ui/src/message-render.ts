@@ -1,0 +1,381 @@
+// message-render.ts — 消息 DOM 渲染管线（markdown/hljs/DOMPurify + renderMessage）
+// 只依赖 pure.ts（parseContentParts、classifyMessage）和 session-view.ts（ViewMessage 类型）。
+
+import MarkdownIt from 'markdown-it'
+import DOMPurify from 'dompurify'
+import { formatMsgTimeShort as _fmtShort, parseContentParts, classifyMessage } from './.ts'
+import type { ViewMessage } from './.ts'
+import hljs from 'highlight.js/lib/core'
+import langTS from 'highlight.js/lib/languages/typescript'
+import langJS from 'highlight.js/lib/languages/javascript'
+import langPy from 'highlight.js/lib/languages/python'
+import langBash from 'highlight.js/lib/languages/bash'
+import langJSON from 'highlight.js/lib/languages/json'
+import langXML from 'highlight.js/lib/languages/xml'
+import langCSS from 'highlight.js/lib/languages/css'
+import langCPP from 'highlight.js/lib/languages/cpp'
+import langJava from 'highlight.js/lib/languages/java'
+import langRust from 'highlight.js/lib/languages/rust'
+import langGo from 'highlight.js/lib/languages/go'
+import langSQL from 'highlight.js/lib/languages/sql'
+import langYAML from 'highlight.js/lib/languages/yaml'
+
+hljs.registerLanguage('typescript', langTS)
+hljs.registerLanguage('javascript', langJS)
+hljs.registerLanguage('python', langPy)
+hljs.registerLanguage('bash', langBash)
+hljs.registerLanguage('json', langJSON)
+hljs.registerLanguage('xml', langXML)
+hljs.registerLanguage('css', langCSS)
+hljs.registerLanguage('cpp', langCPP)
+hljs.registerLanguage('java', langJava)
+hljs.registerLanguage('rust', langRust)
+hljs.registerLanguage('go', langGo)
+hljs.registerLanguage('sql', langSQL)
+hljs.registerLanguage('yaml', langYAML)
+hljs.registerAliases(['ts', 'tsx'], { languageName: 'typescript' })
+hljs.registerAliases(['js', 'jsx'], { languageName: 'javascript' })
+hljs.registerAliases(['sh', 'shell', 'zsh', 'ps1', 'powershell'], { languageName: 'bash' })
+hljs.registerAliases(['html', 'htm', 'vue', 'svelte'], { languageName: 'xml' })
+hljs.registerAliases(['yml'], { languageName: 'yaml' })
+hljs.registerAliases(['rs'], { languageName: 'rust' })
+
+// ── 时区（渲染进程启动时捕获，优先于每次格式化查询）────────────────────────
+export const DISPLAY_TZ: string = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+// ── 视图模式（模块级状态，外部通过 setViewMode 写入）────────────────────────
+let _viewMode: 'clean' | 'full' = 'clean'
+export function setViewMode(mode: 'clean' | 'full'): void { _viewMode = mode }
+export function getViewMode(): 'clean' | 'full' { return _viewMode }
+
+// ── 日期分隔状态（模块级，外部通过 getter/setter 操作）──────────────────────
+let _lastRenderedDateStr = ''
+export function getLastRenderedDate(): string { return _lastRenderedDateStr }
+export function setLastRenderedDate(s: string): void { _lastRenderedDateStr = s }
+export function resetLastRenderedDate(): void { _lastRenderedDateStr = '' }
+
+// ── Markdown 渲染管线（S8 安全基线：html:false + DOMPurify 白名单）────────
+
+export const VIRTUAL_CHUNK = 80
+
+function escapeHtmlRaw(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function highlightCode(code: string, lang: string): string {
+  if (lang && hljs.getLanguage(lang)) {
+    try { return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value } catch {}
+  }
+  if (lang) { try { return hljs.highlightAuto(code).value } catch {} }
+  return escapeHtmlRaw(code)
+}
+
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true, typographer: false })
+
+md.renderer.rules['fence'] = (tokens, idx) => {
+  const token = tokens[idx]!
+  const info = (token.info || '').trim()
+  const lang = info.split(/\s+/)[0] ?? ''
+  const code = token.content.replace(/\n$/, '')
+  const highlighted = highlightCode(code, lang)
+  const langBadge = lang ? `<div class="code-lang">${escapeHtmlRaw(lang)}</div>` : ''
+  return `<div class="code-block">${langBadge}<div class="code-body hljs">${highlighted}</div><button class="code-copy" type="button">复制</button></div>`
+}
+
+const PURIFY_CONFIG = {
+  ALLOWED_TAGS: [
+    'p', 'br', 'hr', 'strong', 'em', 'b', 'i', 'u', 's', 'del', 'ins', 'mark', 'sub', 'sup',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'ul', 'ol', 'li', 'blockquote',
+    'code', 'pre', 'kbd', 'samp',
+    'table', 'thead', 'tbody', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
+    'a', 'img',
+    'div', 'span', 'button', 'input',
+  ],
+  ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'id', 'type', 'data-lang', 'src', 'alt', 'title', 'colspan', 'rowspan', 'align'],
+}
+
+// ── 格式化工具 ────────────────────────────────────────────────────────────────
+
+export function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+export function formatMsgTimeShort(ms: number): string {
+  return _fmtShort(ms, DISPLAY_TZ)
+}
+
+// ── 消息内容渲染 ──────────────────────────────────────────────────────────────
+
+export function renderBodyInto(container: HTMLElement, content: string): void {
+  const rawHtml = md.render(content)
+  const clean = DOMPurify.sanitize(rawHtml, PURIFY_CONFIG)
+  const wrapper = document.createElement('div')
+  wrapper.className = 'md-body'
+  wrapper.innerHTML = clean
+  for (const btn of Array.from(wrapper.querySelectorAll<HTMLButtonElement>('.code-copy'))) {
+    const block = btn.closest('.code-block')
+    const codeEl = block?.querySelector('.code-body')
+    if (codeEl == null) continue
+    const codeText = codeEl.textContent ?? ''
+    btn.addEventListener('click', () => {
+      void navigator.clipboard.writeText(codeText).then(() => {
+        btn.textContent = '已复制 ✓'
+        btn.classList.add('copied')
+        setTimeout(() => { btn.textContent = '复制'; btn.classList.remove('copied') }, 1500)
+      })
+    })
+  }
+  for (const a of Array.from(wrapper.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
+    a.setAttribute('target', '_blank')
+    a.setAttribute('rel', 'noopener noreferrer')
+  }
+  container.appendChild(wrapper)
+}
+
+export function renderDetailBlock(label: string, body: string, colorVar: string): HTMLElement {
+  const wrap = document.createElement('div')
+  wrap.className = 'detail-block-wrap'
+  wrap.style.borderLeftColor = colorVar
+  const header = document.createElement('button')
+  header.className = 'detail-block-header'
+  header.textContent = `▶ ${label}`
+  const content = document.createElement('div')
+  content.className = 'detail-block-content'
+  content.textContent = body
+  header.addEventListener('click', () => {
+    if (content.style.display === 'none' || content.style.display === '') {
+      content.style.display = 'block'; header.textContent = `▼ ${label}`
+    } else {
+      content.style.display = 'none'; header.textContent = `▶ ${label}`
+    }
+  })
+  wrap.appendChild(header)
+  wrap.appendChild(content)
+  return wrap
+}
+
+export function buildDiffBlock(toolName: string, input: Record<string, unknown>): HTMLElement {
+  const el = document.createElement('div')
+  el.className = 'tool-diff'
+  if (toolName === 'Write') {
+    const preview = document.createElement('div')
+    preview.className = 'diff-write-preview'
+    const content = String(input['content'] ?? '')
+    const lines = content.split('\n').slice(0, 40)
+    lines.forEach((line, i) => {
+      const row = document.createElement('div')
+      row.className = 'diff-line diff-add'
+      const num = document.createElement('span')
+      num.className = 'diff-line-num'
+      num.textContent = String(i + 1)
+      row.appendChild(num)
+      const text = document.createElement('span')
+      text.textContent = line
+      row.appendChild(text)
+      el.appendChild(row)
+    })
+    if (content.split('\n').length > 40) {
+      const more = document.createElement('div')
+      more.className = 'diff-hunk'
+      more.textContent = `… 共 ${content.split('\n').length} 行`
+      el.appendChild(more)
+    }
+    el.appendChild(preview)
+    return el
+  }
+  const oldStr = String(input['old_string'] ?? '')
+  const newStr = String(input['new_string'] ?? '')
+  const oldLines = oldStr ? oldStr.split('\n') : []
+  const newLines = newStr ? newStr.split('\n') : []
+  if (oldLines.length > 0) {
+    const hunk = document.createElement('div')
+    hunk.className = 'diff-hunk'
+    hunk.textContent = `@@ -${oldLines.length} 行 → +${newLines.length} 行 @@`
+    el.appendChild(hunk)
+  }
+  oldLines.forEach((line) => {
+    const row = document.createElement('div')
+    row.className = 'diff-line diff-remove'
+    const marker = document.createElement('span')
+    marker.className = 'diff-line-num'
+    marker.textContent = '−'
+    row.appendChild(marker)
+    const text = document.createElement('span')
+    text.textContent = line
+    row.appendChild(text)
+    el.appendChild(row)
+  })
+  newLines.forEach((line) => {
+    const row = document.createElement('div')
+    row.className = 'diff-line diff-add'
+    const marker = document.createElement('span')
+    marker.className = 'diff-line-num'
+    marker.textContent = '+'
+    row.appendChild(marker)
+    const text = document.createElement('span')
+    text.textContent = line
+    row.appendChild(text)
+    el.appendChild(row)
+  })
+  return el
+}
+
+/** 按视图模式渲染内容到容器 */
+export function renderBodyWithMode(container: HTMLElement, raw: string, mode: 'clean' | 'full'): void {
+  const parts = parseContentParts(raw)
+  for (const part of parts) {
+    if (part.kind === 'text') {
+      renderBodyInto(container, part.text)
+    } else if (mode === 'full') {
+      if (part.kind === 'think') {
+        container.appendChild(renderDetailBlock('💭 内部推理', part.text, '#cba6f7'))
+      } else if (part.kind === 'tool') {
+        const name = part.toolName ?? 'tool'
+        container.appendChild(renderDetailBlock(`🔧 工具调用: ${name}`, part.text, '#89b4fa'))
+      } else {
+        container.appendChild(renderDetailBlock('📋 工具结果', part.text, '#a6e3a1'))
+      }
+    } else if (mode === 'clean') {
+      if (part.kind === 'tool') {
+        const name = part.toolName ?? 'tool'
+        const skip = new Set([
+          'Bash', 'Read', 'Glob', 'Grep', 'ListAgents', 'ToolSearch', 'AskUserQuestion',
+          'TaskCreate', 'TaskUpdate', 'TaskStop', 'SendMessage', 'Workflow', 'Skill',
+        ])
+        if (!skip.has(name)) {
+          let detail = ''
+          let diffSummary = ''
+          let parsed: Record<string, unknown> | null = null
+          try {
+            parsed = JSON.parse(part.text) as Record<string, unknown>
+            const fp = (parsed['file_path'] ?? parsed['notebook_path'] ?? parsed['description'] ?? '') as string
+            if (fp) {
+              const segments = fp.replace(/\\/g, '/').split('/').filter(Boolean)
+              detail = segments.length > 2 ? segments.slice(-2).join('/') : fp
+            }
+            if ((name === 'Edit' || name === 'Write' || name === 'NotebookEdit') && parsed['new_string'] != null) {
+              const newS = String(parsed['new_string'] ?? '')
+              const oldS = String(parsed['old_string'] ?? '')
+              diffSummary = ` +${newS.split('\n').length} -${oldS ? oldS.split('\n').length : 0}`
+            }
+          } catch { /* text isn't valid JSON */ }
+          const badge = document.createElement('div')
+          badge.className = 'tool-badge'
+          const isEditable = (name === 'Edit' || name === 'Write') && parsed !== null
+          if (isEditable) {
+            badge.classList.add('expandable')
+            const icon = document.createElement('span')
+            icon.className = 'tool-badge-expand-icon'
+            icon.textContent = '▶'
+            badge.appendChild(icon)
+            const label = document.createElement('span')
+            label.textContent = detail ? ` ${name} · ${detail}${diffSummary}` : ` ${name}${diffSummary}`
+            badge.appendChild(label)
+            const diffEl = buildDiffBlock(name, parsed!)
+            diffEl.style.display = 'none'
+            badge.addEventListener('click', () => {
+              const isOpen = badge.classList.toggle('open')
+              icon.textContent = isOpen ? '▼' : '▶'
+              diffEl.style.display = isOpen ? 'block' : 'none'
+            })
+            container.appendChild(badge)
+            container.appendChild(diffEl)
+          } else {
+            badge.textContent = detail ? `${name} · ${detail}${diffSummary}` : name
+            container.appendChild(badge)
+          }
+        }
+      }
+      // think / result：简洁模式全部跳过
+    }
+  }
+  if (mode === 'clean' && container.childNodes.length === 0) {
+    const placeholder = document.createElement('div')
+    placeholder.className = 'msg-tool-placeholder'
+    placeholder.textContent = '（仅含推理/工具内容，切换至完整模式查看）'
+    container.appendChild(placeholder)
+  }
+}
+
+function msgColor(type: string): string {
+  if (type === 'user') return 'user'
+  if (type === 'assistant') return 'assistant'
+  return 'system'
+}
+
+/** 渲染单条消息 DOM */
+export function renderMessage(m: ViewMessage): HTMLElement | null {
+  const rawContent = typeof m.content === 'string' ? m.content : ''
+  const cls = classifyMessage(m)
+  if (cls.kind === 'SysInjected') {
+    const div = document.createElement('div')
+    div.className = 'msg system injected'
+    const details = document.createElement('details')
+    const summary = document.createElement('summary')
+    summary.className = 'injected-summary'
+    summary.textContent = '🔧 上下文注入（系统消息）'
+    details.appendChild(summary)
+    const pre = document.createElement('pre')
+    pre.className = 'injected-content'
+    pre.textContent = rawContent.slice(0, 2000) + (rawContent.length > 2000 ? '\n…（已截断）' : '')
+    details.appendChild(pre)
+    div.appendChild(details)
+    return div
+  }
+  if (_viewMode === 'clean') {
+    if (cls.kind === 'ToolResult') return null
+    if (cls.kind === 'ToolCall' && !cls.hasSignificantTool) return null
+  }
+  const div = document.createElement('div')
+  div.className = `msg ${msgColor(m.type)}`
+  const avatar = document.createElement('div')
+  avatar.className = 'msg-avatar'
+  avatar.textContent = m.type === 'user' ? 'U' : m.type === 'assistant' ? 'AI' : '·'
+  div.appendChild(avatar)
+  const bodyWrap = document.createElement('div')
+  bodyWrap.className = 'msg-body-wrap'
+  const header = document.createElement('div')
+  header.className = 'msg-header'
+  const roleLabel = m.type === 'user' ? '用户' : m.type === 'assistant' ? '助手' : '系统'
+  const roleSpan = document.createElement('span')
+  roleSpan.className = 'msg-role'
+  roleSpan.textContent = roleLabel
+  header.appendChild(roleSpan)
+  const timeLabel = m.timestamp > 0 ? formatMsgTimeShort(m.timestamp) : ''
+  if (timeLabel) {
+    const tsSpan = document.createElement('span')
+    tsSpan.className = 'msg-ts'
+    tsSpan.textContent = timeLabel
+    header.appendChild(tsSpan)
+  }
+  bodyWrap.appendChild(header)
+  renderBodyWithMode(bodyWrap, m.content, _viewMode)
+  div.appendChild(bodyWrap)
+  return div
+}
+
+/** 若日期与上一条不同，返回 .date-sep 元素；否则 null */
+export function renderDateSeparatorIfNeeded(ts: number): HTMLElement | null {
+  if (ts <= 0) return null
+  const d = new Date(ts)
+  const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  if (dateStr === _lastRenderedDateStr) return null
+  _lastRenderedDateStr = dateStr
+  const sep = document.createElement('div')
+  sep.className = 'date-sep'
+  const today = new Date()
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  sep.textContent = dateStr === todayStr ? '今天' : dateStr
+  return sep
+}
+
+/** 带日期分隔的消息追加 */
+export function appendMsg(target: DocumentFragment | HTMLElement, m: ViewMessage): void {
+  const sep = renderDateSeparatorIfNeeded(m.timestamp)
+  if (sep !== null) target.appendChild(sep)
+  const el = renderMessage(m)
+  if (el !== null) target.appendChild(el)
+}

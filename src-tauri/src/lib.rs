@@ -21,7 +21,9 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState { store, storage })
         .invoke_handler(tauri::generate_handler![
+            commands::hello,
             commands::list_sessions,
+            commands::get_session,
             commands::get_messages,
             commands::get_last_messages,
             commands::get_usage,
@@ -29,6 +31,7 @@ pub fn run() {
             commands::rename_session,
             commands::tag_session,
             commands::archive_session,
+            commands::fork_session,
             commands::open_path,
             commands::resume_command,
             commands::open_in_terminal,

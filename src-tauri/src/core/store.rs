@@ -5,6 +5,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
+use std::path::PathBuf;
 
 use super::model::{Message, MessagePage, SearchHit, Session, TokenUsage};
 
@@ -21,8 +22,11 @@ pub trait SessionStore: Send + Sync {
     /// 工具标识（写入 Session.source）
     fn source(&self) -> &'static str;
 
-    /// 列出会话（按 lastModified 降序由核心层保证）
+    /// 列出会话（按 lastModified 降序由适配器保证）
     async fn list_sessions(&self, opts: &ListOpts) -> Result<Vec<Session>>;
+
+    /// 单会话元数据
+    async fn get_session(&self, native_id: &str) -> Result<Session>;
 
     /// 分页读取消息（cursor 为 None 时从头开始）
     async fn get_messages(
@@ -38,13 +42,19 @@ pub trait SessionStore: Send + Sync {
     /// 会话累计 token 用量
     async fn get_usage(&self, native_id: &str) -> Result<TokenUsage>;
 
-    /// 会话内 + 跨会话全文搜索
+    /// 跨会话全文搜索
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>>;
 
-    // ── 元数据（核心层持久化，适配器只需提供 sidecar 路径）───────────────────
+    // ── 路径 / 元数据 ─────────────────────────────────────────────────────────
+
+    /// JSONL 原始文件路径
+    fn session_file_path(&self, native_id: &str) -> Result<PathBuf>;
 
     /// 元数据 sidecar 路径（<sessionId>.clio.json）
-    fn sidecar_path(&self, native_id: &str) -> anyhow::Result<std::path::PathBuf>;
+    fn sidecar_path(&self, native_id: &str) -> Result<PathBuf>;
+
+    /// 分叉会话：复制 JSONL 为新 id，返回新 native_id
+    async fn fork(&self, native_id: &str) -> Result<String>;
 
     // ── 可选能力 ──────────────────────────────────────────────────────────────
 

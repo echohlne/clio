@@ -6,5 +6,5 @@
 pub mod model;
 pub mod store;
 
-pub use model::{Cursor, Message, MessageContent, MessagePage, Role, SearchHit, Session, TokenUsage};
+pub use model::{Message, MessagePage, SearchHit, Session, TokenUsage};
 pub use store::{ListOpts, SessionStore};

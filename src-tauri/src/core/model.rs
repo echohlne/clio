@@ -2,6 +2,10 @@
 //
 // 展示层只依赖这里的类型。各工具特有的信息放 extra，
 // 展示层根据 source（工具类型）决定如何解读 extra。
+//
+// Message.content 为字符串：工具调用块由适配器编码为
+//   ⟪tool:Name⟫{json}⟪/tool⟫
+// 与渲染层 classifyMessage 的约定一致。结构化原文放 extra.blocks 备用。
 
 use std::collections::HashMap;
 
@@ -17,6 +21,8 @@ pub struct Session {
     /// 数据来源工具标识：`claude` / `codex` / ...
     pub source: String,
     /// 原始会话 id（如 Claude 的 sessionId）
+    /// 同时暴露为 sessionId 供前端渲染层直接使用（兼容 sesward API 形状）
+    #[serde(rename = "sessionId", alias = "nativeId")]
     pub native_id: String,
     /// 工作目录（人类可读）
     pub cwd: String,
@@ -30,66 +36,34 @@ pub struct Session {
     pub file_size: u64,
     /// 是否由人在终端发起（false = 工具/子代理/API 产生）
     pub is_human_initiated: bool,
-    /// 工具特有字段：Claude 放 gitBranch/tokenUsage 等
+    /// 工具特有字段：Claude 放 gitBranch 等
     #[serde(default)]
     pub extra: HashMap<String, serde_json::Value>,
 }
 
 // ── 消息 ──────────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    User,
-    Assistant,
-    System,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MessageContent {
-    /// 纯文本（大多数消息）
-    Text(String),
-    /// 结构化块：tool_use / tool_result / thinking 等
-    Blocks(Vec<ContentBlock>),
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContentBlock {
-    /// 块类型：`text` / `tool_use` / `tool_result` / `thinking` / ...
-    pub block_type: String,
-    /// text 块的文本内容
-    pub text: Option<String>,
-    /// 工具名（tool_use）
-    pub tool_name: Option<String>,
-    /// 工具输入/输出（JSON）
-    pub payload: Option<serde_json::Value>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
+    #[serde(rename = "sessionId")]
     pub session_id: String,
-    pub role: Role,
-    pub content: MessageContent,
-    pub timestamp: u64,
-    /// 归属的工具调用（结果消息挂在对应 tool_use 之下）
+    /// "user" | "assistant" | "system"（序列化为 `type` 字段，对齐渲染层）
+    #[serde(rename = "type")]
+    pub msg_type: String,
+    /// 文本内容；工具块编码为 ⟪tool:Name⟫{json}⟪/tool⟫
+    pub content: String,
+    #[serde(rename = "parentToolUseId")]
     pub parent_tool_use_id: Option<String>,
-    /// 来源标识（如 injected-context / sidechain）
+    pub timestamp: u64,
+    /// 来源标识（injected-context / sidechain 等）
     pub origin: Option<String>,
     #[serde(default)]
     pub extra: HashMap<String, serde_json::Value>,
 }
 
 // ── 分页 ──────────────────────────────────────────────────────────────────────
-
-/// 不透明游标 — 适配器可自由编码（base64 JSON 等），核心层与展示层不解读
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Cursor {
-    pub opaque: String,
-}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

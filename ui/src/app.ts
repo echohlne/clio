@@ -1,0 +1,1326 @@
+// clio — 会话浏览器 UI
+// 通过 @tauri-apps/api/core invoke 与 Rust 后端通信
+
+import {
+  relativeTime, escapeHtml, cwdShort, sessionDisplayTitle,
+} from './.ts'
+import {
+  getViewState, setActiveSessionId,
+  initFromTailPage, appendNewMessages, prependOlderMessages, nextOlderOffset,
+  setWindow,
+  type ViewMessage,
+} from './.ts'
+import {
+  appSettings, tagColor, applyFonts, applyTheme, applyFontSize,
+  initSettingsPanel,
+} from './.ts'
+import {
+  VIRTUAL_CHUNK, renderMessage, appendMsg, fmtBytes, setViewMode,
+  resetLastRenderedDate, getLastRenderedDate, setLastRenderedDate,
+  DISPLAY_TZ,
+} from './.ts'
+import { invoke } from '@tauri-apps/api/core'
+
+
+interface SessionSummaryDto {
+  sessionId: string
+  cwd: string
+  summary: string | null
+  firstPrompt: string | null
+  customTitle: string | null
+  tags: string[]
+  gitBranch: string | null
+  lastModified: number
+  createdAt: number
+  archived: boolean
+  fileSize: number
+  /** 会话是否由人工在终端输入发起（false = SDK/子代理/探针会话） */
+  isHumanInitiated: boolean
+}
+
+/** MessageDto — renderer 层消息形状（与 session-view.ts 的 ViewMessage 同构，
+ *  TypeScript 结构类型兼容，无需显式 cast） */
+type MessageDto = ViewMessage
+
+interface MessagePageDto {
+  messages: MessageDto[]
+  cursor: string | null
+  hasMore: boolean
+  totalCount?: number
+}
+
+// ── 状态 ──────────────────────────────────────────────────────────────────
+
+let selectedId: string | null = null
+let ctxTarget: SessionSummaryDto | null = null
+/** 仅显示用户发起的会话（隐藏工具/子代理/API 创建的会话）*/
+let filterUserOnly = appSettings.filterUserOnly
+let searchQuery = ''
+/** 视图模式：clean = 用户输入 + 模型回复；full = 含 thinking/工具调用/结果 */
+let viewMode: 'clean' | 'full' = appSettings.viewMode
+/** 当前选中会话上次已知的 lastModified（用于检测是否有新消息） */
+let currentSessionLastModified = 0
+/** 上次渲染的会话列表（供相对时间自动刷新用）*/
+let lastSessions: SessionSummaryDto[] = []
+
+/** 活跃会话状态的快捷访问器（selectedId 非空时才调用） */
+function vs() { return getViewState(selectedId!) }
+
+// ── 活跃会话面板状态（T3.6 改造：基于 lastModified 推断活跃）────────────────
+let taskPanelOpen = false
+
+// ── T2.10 标签页状态 ───────────────────────────────────────────────────────
+interface Tab { sessionId: string; title: string }
+const openTabs: Tab[] = []
+let activeTabId: string | null = null
+
+// ── DOM 引用 ───────────────────────────────────────────────────────────────
+
+const sessionList = document.getElementById('session-list') as HTMLUListElement
+const sessionCount = document.getElementById('session-count') as HTMLElement
+const searchInput = document.getElementById('search-input') as HTMLInputElement
+const statusConn = document.getElementById('status-conn') as HTMLElement
+const statusCountEl = document.getElementById('status-count') as HTMLElement
+const msgArea = document.getElementById('message-area') as HTMLElement
+const ctxMenu = document.getElementById('ctx-menu') as HTMLElement
+const headerTitle = document.getElementById('session-header-title') as HTMLElement
+const headerCwd = document.getElementById('session-header-cwd') as HTMLElement
+
+// T2.10 DOM
+const tabBar = document.getElementById('tab-bar') as HTMLElement
+const searchBar = document.getElementById('search-bar') as HTMLElement
+const searchBarInput = document.getElementById('search-bar-input') as HTMLInputElement
+const searchBarCount = document.getElementById('search-bar-count') as HTMLElement
+const searchBarPrev = document.getElementById('search-bar-prev') as HTMLButtonElement
+const searchBarNext = document.getElementById('search-bar-next') as HTMLButtonElement
+const searchBarClose = document.getElementById('search-bar-close') as HTMLButtonElement
+const cmdPalette = document.getElementById('cmd-palette') as HTMLElement
+const cmdInput = document.getElementById('cmd-input') as HTMLInputElement
+const cmdResults = document.getElementById('cmd-results') as HTMLElement
+
+// T3.2 全局搜索 DOM
+const globalSearchOverlay = document.getElementById('global-search-overlay') as HTMLElement
+const globalSearchInput = document.getElementById('global-search-input') as HTMLInputElement
+const globalSearchStatus = document.getElementById('global-search-status') as HTMLElement
+const globalSearchResults = document.getElementById('global-search-results') as HTMLElement
+
+// 滚到底部浮动按钮 DOM
+const scrollBottomBtn = document.getElementById('scroll-bottom-btn') as HTMLButtonElement
+
+/** 更新滚到底部按钮：滚动距底部 >300px 时显示；有未读时显示计数 */
+function updateScrollBottomBtn(): void {
+  if (scrollBottomBtn == null) return
+  const away = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight > 300
+  scrollBottomBtn.classList.toggle('visible', away)
+  const unread = selectedId !== null ? vs().unreadCount : 0
+  if (unread > 0) {
+    scrollBottomBtn.textContent = `↓ ${String(unread)}`
+    scrollBottomBtn.classList.add('has-unread')
+    scrollBottomBtn.title = `${String(unread)} 条新消息，点击回到底部`
+  } else {
+    scrollBottomBtn.textContent = '↓'
+    scrollBottomBtn.classList.remove('has-unread')
+    scrollBottomBtn.title = '回到底部'
+  }
+}
+
+if (scrollBottomBtn != null) {
+  scrollBottomBtn.addEventListener('click', () => {
+    msgArea.scrollTo({ top: msgArea.scrollHeight, behavior: 'smooth' })
+    if (selectedId !== null) vs().unreadCount = 0
+    updateScrollBottomBtn()
+  })
+  // 滚动时更新可见性 + 到底时清零未读
+  msgArea.addEventListener('scroll', () => {
+    const atBottom = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight < 60
+    if (atBottom && selectedId !== null) vs().unreadCount = 0
+    updateScrollBottomBtn()
+  })
+}
+
+function sessionTitle(s: SessionSummaryDto): string {
+  return sessionDisplayTitle(s)
+}
+
+// ── 会话列表渲染 ───────────────────────────────────────────────────────────
+
+function renderSessions(list: SessionSummaryDto[]): void {
+  sessionList.innerHTML = ''
+  if (list.length === 0) {
+    sessionList.innerHTML = '<li class="session-empty">无会话</li>'
+    return
+  }
+  for (const s of list) {
+    const li = document.createElement('li')
+    li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '')
+    li.dataset['sid'] = s.sessionId
+    // 非用户发起的会话加 API 标记（基于 JSONL promptSource 检测）
+    // cwd：使用 pure.ts 的 cwdShort 函数（跨平台，保留根前缀）
+    const cwd = cwdShort(s.cwd)
+    // 会话开始时间：格式 MM-DD HH:mm
+    const startDate = new Date(s.createdAt)
+    const startStr = new Intl.DateTimeFormat('zh-CN', {
+      month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit',
+      hour12: false, timeZone: DISPLAY_TZ,
+    }).format(startDate).replace(/\//g, '-')
+    const originBadge = !s.isHumanInitiated
+      ? '<span class="session-origin-badge" title="非用户直接发起（工具/子代理/API）">API</span>'
+      : ''
+    li.innerHTML = `
+      <div class="session-title-row">
+        <span class="session-title">${escapeHtml(sessionTitle(s))}</span>
+        <span class="session-time session-modified">${relativeTime(s.lastModified)}</span>
+      </div>
+      <div class="session-cwd" title="${escapeHtml(s.cwd)}">${escapeHtml(cwd)}</div>
+      <div class="session-meta">
+        <span class="session-time">${startStr}</span>
+        ${originBadge}
+        ${s.tags.map((t) => `<span class="session-tag" style="${tagColor(t)}">${escapeHtml(t)}</span>`).join('')}
+      </div>
+    `
+    li.addEventListener('click', () => { void selectSession(s) })
+    li.addEventListener('contextmenu', (e) => { e.preventDefault(); showCtxMenu(e, s) })
+    sessionList.appendChild(li)
+  }
+}
+
+// ── 加载会话列表 ──────────────────────────────────────────────────────────
+
+async function loadSessions(): Promise<void> {
+  try {
+    const opts: { includeArchived?: boolean; search?: string } = {}
+    if (appSettings.filterArchived) opts.includeArchived = true
+    if (searchQuery.trim()) opts.search = searchQuery.trim()
+
+    let { sessions: list, total } = await invoke('list_sessions', opts)
+
+    // 仅用户发起：使用 isHumanInitiated 字段（基于 JSONL promptSource 检测，比 firstPrompt 更准确）
+    if (filterUserOnly) {
+      list = list.filter((s) => s.isHumanInitiated)
+      total = list.length
+    }
+
+    renderSessions(list)
+    lastSessions = list
+    sessionCount.textContent = String(total)
+    statusCountEl.textContent = `共 ${String(total)} 条`
+    statusConn.textContent = '● 已连接'
+    statusConn.className = ''
+
+    // 无条件尝试拉新消息：lastModified 信号不可靠（SDK 读文件时间戳滞后），
+    // reloadCurrentSession 本身很轻（一次 IPC，无新消息立即返回空页），每3秒直接查最稳。
+    if (selectedId !== null) {
+      const updated = list.find((s) => s.sessionId === selectedId)
+      if (updated !== undefined) {
+        currentSessionLastModified = updated.lastModified
+        // 用户未向上滚动时才自动重载（避免打断历史浏览）
+        const atBottom = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight < 120
+        if (atBottom) {
+          void reloadCurrentSession(updated)
+        }
+      }
+    }
+  } catch {
+    sessionCount.textContent = '—'
+    sessionList.innerHTML = '<li class="session-empty">加载失败，正在重试…</li>'
+    statusConn.textContent = '● 未连接'
+    statusConn.className = 'disconnected'
+  }
+}
+
+// 相对时间自动刷新（30s）：仅重渲染缓存的列表数据，不重新拉取。
+// 右键菜单打开或搜索框聚焦时跳过，避免打断交互。
+setInterval(() => {
+  if (ctxMenu.style.display === 'block') return
+  if (document.activeElement === searchInput) return
+  if (lastSessions.length > 0) renderSessions(lastSessions)
+}, 30_000)
+
+/** 在不清空消息区的情况下追加新消息（用于自动刷新） */
+async function reloadCurrentSession(_s: SessionSummaryDto): Promise<void> {
+  if (selectedId === null) return
+  const st = vs()
+  try {
+    let newMsgs: MessageDto[]
+
+    if (st.tailAnchorUuid !== null) {
+      // 尾部加载模式：用 getLastMessages(60) + UUID 锚点，只取锚点后的新消息
+      const tail = await invoke('get_last_messages', { sessionId: selectedId, count: 60 })
+      const idx = tail.messages.findIndex((m) => m.uuid === st.tailAnchorUuid)
+      if (idx === -1) {
+        // 锚点不在窗口里（新消息很多）→ 全部视为新消息，用 UUID 去重
+        const knownUuids = new Set(st.messages.map((m) => m.uuid))
+        newMsgs = tail.messages.filter((m) => !knownUuids.has(m.uuid))
+      } else {
+        newMsgs = tail.messages.slice(idx + 1)
+      }
+    } else {
+      // 正常 offset 分页模式
+      const nextOffset = st.headOffset + st.messages.length
+      const nextCursor = nextOffset > 0 ? btoa(JSON.stringify({ offset: nextOffset })) : null
+      const page = await invoke('get_messages', { sessionId: selectedId, cursor: nextCursor, pageSize: 50 })
+      const knownUuids = new Set(st.messages.map((m) => m.uuid))
+      newMsgs = page.messages.filter((m) => !knownUuids.has(m.uuid))
+    }
+
+    const fresh = appendNewMessages(st, newMsgs)
+    if (fresh.length === 0) return
+
+    // 新用户消息到达时，按内容匹配移除对应的乐观渲染占位。
+    for (const realMsg of fresh.filter((m) => m.type === 'user')) {
+      const realContent = typeof realMsg.content === 'string' ? realMsg.content.trim() : ''
+      if (realContent === '' || realContent.includes('⟪')) continue
+      const optimistics = Array.from(msgArea.querySelectorAll<HTMLElement>('[data-local-optimistic="1"]'))
+      const match = optimistics.find((el) => (el.dataset['localContent'] ?? '').trim() === realContent)
+      if (match !== undefined) match.remove()
+    }
+
+    const frag = document.createDocumentFragment()
+    for (const m of fresh) appendMsg(frag, m)
+    msgArea.appendChild(frag)
+    const atBottom2 = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight < 120
+    if (atBottom2) {
+      requestAnimationFrame(() => { msgArea.scrollTop = msgArea.scrollHeight })
+    } else {
+      st.unreadCount += fresh.length
+      updateScrollBottomBtn()
+    }
+  } catch { /* 静默失败 */ }
+}
+
+// ── 选中会话并加载消息 ────────────────────────────────────────────────────
+
+let selectSession = async (s: SessionSummaryDto): Promise<void> => {
+  selectedId = s.sessionId
+  setActiveSessionId(s.sessionId)
+  const st = vs()
+  st.lastModified = s.lastModified
+  ctxTarget = s
+  currentSessionLastModified = s.lastModified
+
+  // 更新右侧标题
+  const title = sessionTitle(s)
+  headerTitle.textContent = title
+  headerTitle.title = title
+  headerCwd.textContent = s.cwd
+  headerCwd.title = s.cwd
+
+  // 更新 info bar：开始时间 + 最后修改 + 标签
+  const infoBar = document.getElementById('session-info-bar')
+  if (infoBar !== null) {
+    const startFmt = new Intl.DateTimeFormat('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit',
+      hour12: false, timeZone: DISPLAY_TZ,
+    }).format(new Date(s.createdAt)).replace(/\//g, '-')
+    const tagHtml = s.tags.length > 0
+      ? s.tags.map((t) =>
+          `<span class="session-info-tag" data-sid="${escapeHtml(s.sessionId)}" title="点击编辑标签">${escapeHtml(t)}</span>`
+        ).join('')
+      : `<span class="session-info-tag session-info-tag-empty" data-sid="${escapeHtml(s.sessionId)}" title="点击设置标签">+ 标签</span>`
+    infoBar.innerHTML = `
+      <span class="session-info-item"><span class="session-info-label">开始</span><span class="session-info-value">${startFmt}</span></span>
+      <span class="session-info-item"><span class="session-info-label">修改</span><span class="session-info-value">${relativeTime(s.lastModified)}</span></span>
+      <span class="session-info-item">${tagHtml}</span>
+    `
+    // 标签 pill 点击 → 触发标签编辑
+    for (const pill of Array.from(infoBar.querySelectorAll<HTMLElement>('.session-info-tag'))) {
+      pill.addEventListener('click', () => {
+        ctxTarget = s
+        const current = s.tags.join(', ')
+        void showInputDialog('设置标签（留空清除）：', current).then((tag) => {
+          if (tag !== null) {
+            const value = tag.trim() !== '' ? tag.trim() : null
+            void invoke('tag_session', { sessionId: s.sessionId, tag: value }).then(() => { void loadSessions() })
+          }
+        })
+      })
+    }
+  }
+  headerCwd.title = s.cwd
+  // 更新会话元信息行
+  const metaEl = document.getElementById('session-header-meta')
+  if (metaEl !== null) {
+    const startStr = new Intl.DateTimeFormat('zh-CN', {
+      month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit',
+      hour12: false, timeZone: DISPLAY_TZ,
+    }).format(new Date(s.createdAt)).replace(/\//g, '-')
+    const modStr = relativeTime(s.lastModified)
+    metaEl.textContent = `开始 ${startStr} · 最后活动 ${modStr} · ${fmtBytes(s.fileSize)}`
+    // 异步加载 token 用量（JSONL 扫描可能较慢，不阻塞 UI）
+    const capturedSid = s.sessionId
+    void invoke('get_usage', { sessionId: s.sessionId }).then((u) => {
+      if (capturedSid !== selectedId) return
+      const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+      const totalIn = u.inputTokens + u.cacheReadTokens + u.cacheCreationTokens
+      const hitRate = totalIn > 0 ? Math.round(u.cacheReadTokens / totalIn * 100) : 0
+      const tokenStr = `↑${fmt(u.inputTokens)} ↓${fmt(u.outputTokens)}` +
+        (hitRate > 0 ? ` · 缓存命中 ${hitRate}%` : '')
+      metaEl.textContent = `开始 ${startStr} · 最后活动 ${modStr} · ${fmtBytes(s.fileSize)} · ${tokenStr}`
+    }).catch(() => { /* ignore */ })
+  }
+
+  // 高亮列表项
+  for (const li of Array.from(sessionList.querySelectorAll<HTMLElement>('.session-item'))) {
+    li.classList.toggle('selected', li.dataset['sid'] === s.sessionId)
+  }
+
+  // 清空消息区
+  msgArea.innerHTML = '<div class="msg-loading">加载消息中…</div>'
+
+  // 单次调用从 JSONL 末尾反向读取最新消息（O(N)，无多次往返）
+  const rawPage = await invoke('get_last_messages', { sessionId: s.sessionId, count: 200 })
+    .catch(() => ({ messages: [] as MessagePageDto['messages'], cursor: null, hasMore: false }))
+  const page: { messages: MessagePageDto['messages']; hasMore: boolean; totalCount?: number } = rawPage
+
+  // 会话可能已被切换：丢弃过期结果
+  if (s.sessionId !== selectedId) return
+  initFromTailPage(st, page)
+  const currentMessages = st.messages
+
+  // 一次性渲染 + 滚到底部
+  resetLastRenderedDate()
+  st.unreadCount = 0
+  msgArea.innerHTML = ''
+  if (currentMessages.length === 0) {
+    msgArea.innerHTML = '<div class="empty-state"><div class="hint">该会话暂无消息</div><div class="empty-state-sub">Ctrl+K 打开命令面板快速跳转</div></div>'
+    return
+  }
+  for (let i = 0; i < currentMessages.length; i += VIRTUAL_CHUNK) {
+    const chunk = currentMessages.slice(i, i + VIRTUAL_CHUNK)
+    const frag = document.createDocumentFragment()
+    for (const m of chunk) appendMsg(frag, m)
+    msgArea.appendChild(frag)
+    if (i + VIRTUAL_CHUNK < currentMessages.length) {
+      await new Promise((r) => requestAnimationFrame(() => { r(null) }))
+    }
+  }
+  requestAnimationFrame(() => {
+    msgArea.scrollTop = msgArea.scrollHeight
+    updateScrollBottomBtn()
+  })
+}
+
+
+/** 从 fileSize 估算初始加载 offset（从末尾开始，让用户看到最新消息）
+ *  estimatedTotal 超出实际消息数时 SDK 返回空，selectSession 会自动折半重试。
+ */
+function estimateLastPageCursor(fileSize: number, pageSize: number): string | null {
+  if (fileSize <= 0) return null
+  // 实测 JSONL 每条消息（含工具调用）平均约 8000 字节；用更保守的值减少折半次数
+  const estimatedTotal = Math.floor(fileSize / 8000)
+  const startOffset = Math.max(0, estimatedTotal - pageSize)
+  if (startOffset === 0) return null
+  return btoa(JSON.stringify({ offset: startOffset }))
+}
+
+/** 从 cursor 解码 offset（供计算"加载更早"用） */
+function decodeCursorOffset(cursor: string | null): number {
+  if (cursor === null) return 0
+  try {
+    const obj = JSON.parse(atob(cursor)) as { offset?: number }
+    return typeof obj.offset === 'number' ? obj.offset : 0
+  } catch { return 0 }
+}
+
+/** 当前加载的第一条消息的 offset（用于"加载更早"）— 现由 SessionViewState.headOffset 管理 */
+// (removed: currentPageOffset, tailLastUuid — now in session-view.ts)
+
+async function loadMessages(sessionId: string, cursor: string | null, append: boolean): Promise<void> {
+  try {
+    const page = await invoke('get_messages', { sessionId, cursor, pageSize: 50 })
+    const st = getViewState(sessionId)
+
+    if (!append) {
+      // 非 append 路径（selectSession 已改用 getLastMessages，此路径目前仅作备用）
+      setWindow(st, page.messages, decodeCursorOffset(cursor))
+      msgArea.innerHTML = ''
+      if (page.messages.length === 0) {
+        msgArea.innerHTML = '<div class="empty-state"><div class="hint">该会话暂无消息</div><div class="empty-state-sub">Ctrl+K 打开命令面板快速跳转</div></div>'
+      }
+    } else {
+      // "加载更早"：prepend 到顶部（在当前最早消息之前插入，日期分隔从最旧日期重算）
+      const prevScrollHeight = msgArea.scrollHeight
+      const requestedOffset = decodeCursorOffset(cursor)
+      const fresh = prependOlderMessages(st, page.messages, requestedOffset)
+      // 先渲染新消息到临时 fragment，再 prepend
+      const savedDate = getLastRenderedDate()
+      resetLastRenderedDate()   // 重置，让旧消息的日期从头算
+      const frag = document.createDocumentFragment()
+      for (const m of fresh) appendMsg(frag, m)
+      setLastRenderedDate(savedDate)   // 还原，避免影响后续追加
+      msgArea.insertBefore(frag, msgArea.firstChild)
+      // 维持滚动位置（新内容插在顶部，底部内容不动）
+      requestAnimationFrame(() => {
+        msgArea.scrollTop = msgArea.scrollHeight - prevScrollHeight
+      })
+      return
+    }
+
+    // 分批 append（初始加载备用路径）
+    for (let i = 0; i < page.messages.length; i += VIRTUAL_CHUNK) {
+      const chunk = page.messages.slice(i, i + VIRTUAL_CHUNK)
+      const frag = document.createDocumentFragment()
+      for (const m of chunk) appendMsg(frag, m)
+      msgArea.appendChild(frag)
+      if (i + VIRTUAL_CHUNK < page.messages.length) {
+        await new Promise((r) => requestAnimationFrame(() => { r(null) }))
+      }
+    }
+
+    // 初始加载后滚到底部（延迟一帧确保 DOM 高度已计算）
+    requestAnimationFrame(() => {
+      msgArea.scrollTop = msgArea.scrollHeight
+    })
+  } catch {
+    if (!append) {
+      msgArea.innerHTML = '<div class="msg-error">消息加载失败</div>'
+    }
+  }
+}
+
+/** 用当前 viewMode 重新渲染已缓存的消息（切换视图时调用，不重新拉取） */
+function reRenderMessages(): void {
+  resetLastRenderedDate()
+  msgArea.innerHTML = ''
+  const msgs = selectedId !== null ? vs().messages : []
+  if (msgs.length === 0) return
+  const frag = document.createDocumentFragment()
+  for (const m of msgs) appendMsg(frag, m)
+  msgArea.appendChild(frag)
+  msgArea.scrollTop = msgArea.scrollHeight
+}
+
+// ── 右键菜单 ──────────────────────────────────────────────────────────────
+
+function showCtxMenu(e: MouseEvent, s: SessionSummaryDto): void {
+  ctxTarget = s
+  // 归档菜单项按当前状态动态更新
+  const archiveItem = document.getElementById('ctx-archive')
+  if (archiveItem !== null) {
+    archiveItem.textContent = s.archived ? '取消归档' : '归档会话'
+  }
+  ctxMenu.style.display = 'block'
+  ctxMenu.style.left = `${String(e.clientX)}px`
+  ctxMenu.style.top = `${String(e.clientY)}px`
+}
+
+function hideCtxMenu(): void {
+  ctxMenu.style.display = 'none'
+}
+
+document.addEventListener('click', hideCtxMenu)
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCtxMenu() })
+
+document.getElementById('ctx-open-cwd')?.addEventListener('click', () => {
+  if (ctxTarget) void invoke('open_path', { dirPath: ctxTarget.cwd })
+  hideCtxMenu()
+})
+
+document.getElementById('ctx-copy-id')?.addEventListener('click', () => {
+  if (ctxTarget) void navigator.clipboard.writeText(ctxTarget.sessionId)
+  hideCtxMenu()
+})
+
+document.getElementById('ctx-copy-resume')?.addEventListener('click', () => {
+  if (ctxTarget) {
+    void invoke('resume_command', { sessionId: ctxTarget.sessionId }).then((cmd) => {
+      void navigator.clipboard.writeText(cmd)
+    })
+  }
+  hideCtxMenu()
+})
+
+document.getElementById('ctx-open-terminal')?.addEventListener('click', () => {
+  if (ctxTarget) void invoke('open_in_terminal', { sessionId: ctxTarget.sessionId, cwd: ctxTarget.cwd })
+  hideCtxMenu()
+})
+
+document.getElementById('ctx-fork')?.addEventListener('click', () => {
+  if (ctxTarget) {
+    void invoke<{ sessionId: string }>('fork_session', ctxTarget.sessionId).then(() => {
+      void loadSessions()
+    })
+  }
+  hideCtxMenu()
+})
+
+// ── 自定义输入弹窗（替代 sandbox 模式下不可用的原生 prompt）──────────────
+
+function showInputDialog(label: string, defaultValue: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const overlay = document.getElementById('input-modal')!
+    const labelEl = document.getElementById('input-modal-label')!
+    const input = document.getElementById('input-modal-input') as HTMLInputElement
+    const okBtn = document.getElementById('input-modal-ok')!
+    const cancelBtn = document.getElementById('input-modal-cancel')!
+
+    labelEl.textContent = label
+    input.value = defaultValue
+    overlay.classList.add('visible')
+    setTimeout(() => { input.focus(); input.select() }, 30)
+
+    function finish(value: string | null) {
+      overlay.classList.remove('visible')
+      okBtn.removeEventListener('click', onOk)
+      cancelBtn.removeEventListener('click', onCancel)
+      input.removeEventListener('keydown', onKeydown)
+      overlay.removeEventListener('mousedown', onBackdrop)
+      resolve(value)
+    }
+    function onOk() { finish(input.value) }
+    function onCancel() { finish(null) }
+    function onKeydown(e: KeyboardEvent) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(input.value) }
+      if (e.key === 'Escape') { e.preventDefault(); finish(null) }
+    }
+    function onBackdrop(e: MouseEvent) {
+      if (e.target === overlay) finish(null)
+    }
+    okBtn.addEventListener('click', onOk)
+    cancelBtn.addEventListener('click', onCancel)
+    input.addEventListener('keydown', onKeydown)
+    overlay.addEventListener('mousedown', onBackdrop)
+  })
+}
+
+// ── T3.3: 重命名 / 标签 / 归档 ────────────────────────────────────────────
+
+document.getElementById('ctx-rename')?.addEventListener('click', () => {
+  const target = ctxTarget
+  hideCtxMenu()
+  if (!target) return
+  const current = target.customTitle ?? sessionTitle(target)
+  void showInputDialog('重命名会话：', current).then((title) => {
+    if (title !== null && title.trim() !== '') {
+      void invoke('rename_session', { sessionId: target.sessionId, title: title.trim() }).then(() => {
+        void loadSessions()
+      })
+    }
+  })
+})
+
+document.getElementById('ctx-tag')?.addEventListener('click', () => {
+  const target = ctxTarget
+  hideCtxMenu()
+  if (!target) return
+  showTagDialog(target.tags, (newTags) => {
+    const value = newTags.length > 0 ? newTags.join(',') : null
+    void invoke('tag_session', { sessionId: target.sessionId, tag: value }).then(() => {
+      void loadSessions()
+    })
+  })
+})
+
+// ── 标签编辑弹窗（pill 删除 + 输入框添加）────────────────────────────────
+
+function showTagDialog(initialTags: string[], onSave: (tags: string[]) => void): void {
+  const overlay = document.getElementById('tag-modal')!
+  const pillsEl = document.getElementById('tag-pills')!
+  const tagInput = document.getElementById('tag-input') as HTMLInputElement
+  const addBtn = document.getElementById('tag-add-btn')!
+  const okBtn = document.getElementById('tag-modal-ok')!
+  const cancelBtn = document.getElementById('tag-modal-cancel')!
+
+  let tags = [...initialTags]
+
+  function renderPills(): void {
+    pillsEl.innerHTML = ''
+    if (tags.length === 0) {
+      const hint = document.createElement('span')
+      hint.className = 'tag-empty-hint'
+      hint.textContent = '暂无标签'
+      pillsEl.appendChild(hint)
+      return
+    }
+    for (const t of tags) {
+      const pill = document.createElement('span')
+      pill.className = 'tag-pill'
+      pill.textContent = t
+      const rm = document.createElement('button')
+      rm.className = 'tag-pill-remove'
+      rm.type = 'button'
+      rm.textContent = '×'
+      rm.title = `删除 ${t}`
+      rm.addEventListener('click', () => {
+        tags = tags.filter((x) => x !== t)
+        renderPills()
+      })
+      pill.appendChild(rm)
+      pillsEl.appendChild(pill)
+    }
+  }
+
+  function addTag(): void {
+    const v = tagInput.value.trim()
+    if (v === '' || tags.includes(v)) { tagInput.value = ''; return }
+    tags = [...tags, v]
+    tagInput.value = ''
+    renderPills()
+    tagInput.focus()
+  }
+
+  function finish(save: boolean): void {
+    overlay.classList.remove('visible')
+    addBtn.removeEventListener('click', addTag)
+    okBtn.removeEventListener('click', onOk)
+    cancelBtn.removeEventListener('click', onCancel)
+    tagInput.removeEventListener('keydown', onKeydown)
+    overlay.removeEventListener('mousedown', onBackdrop)
+    if (save) onSave(tags)
+  }
+  function onOk() { finish(true) }
+  function onCancel() { finish(false) }
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter') { e.preventDefault(); addTag() }
+    if (e.key === 'Escape') { e.preventDefault(); finish(false) }
+  }
+  function onBackdrop(e: MouseEvent) { if (e.target === overlay) finish(false) }
+
+  renderPills()
+  tagInput.value = ''
+  overlay.classList.add('visible')
+  setTimeout(() => tagInput.focus(), 30)
+
+  addBtn.addEventListener('click', addTag)
+  okBtn.addEventListener('click', onOk)
+  cancelBtn.addEventListener('click', onCancel)
+  tagInput.addEventListener('keydown', onKeydown)
+  overlay.addEventListener('mousedown', onBackdrop)
+}
+
+document.getElementById('ctx-archive')?.addEventListener('click', () => {
+  if (ctxTarget) {
+    const shouldArchive = !ctxTarget.archived
+    void invoke('archive_session', { sessionId: ctxTarget.sessionId, archived: shouldArchive }).then(() => {
+      void loadSessions()
+    })
+  }
+  hideCtxMenu()
+})
+
+// ── 含归档开关（已迁移至设置面板「会话 · 显示归档」，配置持久化）────────────
+
+// ── 搜索 + 一键清除 ───────────────────────────────────────────────────────
+
+const searchClearBtn = document.getElementById('search-clear') as HTMLButtonElement | null
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+searchInput.addEventListener('input', () => {
+  if (searchClearBtn !== null) searchClearBtn.style.display = searchInput.value ? 'block' : 'none'
+  if (searchTimer !== null) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchQuery = searchInput.value
+    void loadSessions()
+  }, 300)
+})
+
+searchClearBtn?.addEventListener('click', () => {
+  searchInput.value = ''
+  if (searchClearBtn !== null) searchClearBtn.style.display = 'none'
+  searchQuery = ''
+  void loadSessions()
+})
+
+// ── 加载更早（历史消息，滚动到顶部自动触发）────────────────────────────────
+
+let loadingOlder = false   // 防止并发重复触发
+
+msgArea.addEventListener('scroll', () => {
+  // 滚动到顶部 50px 以内时自动加载更早消息
+  if (msgArea.scrollTop > 50) return
+  if (loadingOlder || selectedId === null) return
+  const st = vs()
+  const olderOffset = nextOlderOffset(st, 50)
+  if (olderOffset === null) return
+  loadingOlder = true
+  const olderCursor = btoa(JSON.stringify({ offset: olderOffset }))
+  void loadMessages(selectedId, olderCursor, true).finally(() => { loadingOlder = false })
+})
+
+// ── 视图模式切换（已迁移至设置面板，保留 updateViewToggle 供 reRenderMessages 调用）────
+function updateViewToggle(): void { /* no-op: view toggle removed from toolbar */ }
+
+// ── 选中会话时维护标签页 / 搜索栏 ──────────────────────────────────────────
+
+const origSelectSession = selectSession
+selectSession = async (s: SessionSummaryDto): Promise<void> => {
+  closeSearchBar()       // T2.10: 切换会话时关闭搜索栏
+  pushTab(s)             // T2.10: 维护标签页
+  await origSelectSession(s)
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  void invoke<{ ok: boolean; client: string; version: string }>('hello').then((info) => {
+    if (info.ok) {
+      statusConn.textContent = '● 已连接'
+      statusConn.className = ''
+    }
+  })
+  void loadSessions()
+
+  // 手动刷新按钮
+  const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement
+  refreshBtn.addEventListener('click', () => { void loadSessions() })
+
+  // F5 快捷键刷新
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F5') { e.preventDefault(); void loadSessions() }
+  })
+
+  // 3 秒自动刷新会话列表（不打断当前选中状态）
+  setInterval(() => { void loadSessions() }, 3_000)
+
+  // ── 启动时应用持久化设置（主题/字号/字体/权限模式）──────────────────────
+  applyTheme(appSettings.theme)
+  applyFontSize(appSettings.fontSize)
+  applyFonts(appSettings)
+})
+
+// ── 标签页（T2.10）────────────────────────────────────────────────────────
+
+function renderTabBar(): void {
+  tabBar.innerHTML = ''
+  for (const tab of openTabs) {
+    const tabEl = document.createElement('div')
+    tabEl.className = 'tab' + (tab.sessionId === activeTabId ? ' active' : '')
+    tabEl.dataset['sid'] = tab.sessionId
+
+    const titleEl = document.createElement('span')
+    titleEl.className = 'tab-title'
+    titleEl.textContent = tab.title
+    tabEl.appendChild(titleEl)
+
+    const closeBtn = document.createElement('button')
+    closeBtn.className = 'tab-close'
+    closeBtn.textContent = '×'
+    closeBtn.title = '关闭标签 (Ctrl+W)'
+    closeBtn.addEventListener('click', (e) => { e.stopPropagation(); removeTab(tab.sessionId) })
+    tabEl.appendChild(closeBtn)
+
+    tabEl.addEventListener('click', () => { void switchToTab(tab.sessionId) })
+    // 右键菜单：关闭左侧/右侧/其他
+    tabEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      showTabCtxMenu(e, tab.sessionId)
+    })
+    tabBar.appendChild(tabEl)
+  }
+}
+
+// ── 标签页右键菜单 ────────────────────────────────────────────────────────
+
+const tabCtxMenu = document.getElementById('tab-ctx-menu') as HTMLElement
+
+function showTabCtxMenu(e: MouseEvent, sessionId: string): void {
+  const idx = openTabs.findIndex((t) => t.sessionId === sessionId)
+  if (idx === -1) return
+
+  // 更新菜单项可见性
+  document.getElementById('tab-ctx-close-left')?.toggleAttribute('hidden', idx === 0)
+  document.getElementById('tab-ctx-close-right')?.toggleAttribute('hidden', idx === openTabs.length - 1)
+  document.getElementById('tab-ctx-close-others')?.toggleAttribute('hidden', openTabs.length <= 1)
+
+  tabCtxMenu.style.display = 'block'
+  // 菜单定位：不超出窗口边界
+  const x = Math.min(e.clientX, window.innerWidth - 180)
+  const y = Math.min(e.clientY, window.innerHeight - 160)
+  tabCtxMenu.style.left = `${String(x)}px`
+  tabCtxMenu.style.top = `${String(y)}px`
+}
+
+function hideTabCtxMenu(): void {
+  tabCtxMenu.style.display = 'none'
+}
+
+document.addEventListener('click', hideTabCtxMenu)
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTabCtxMenu() })
+
+/** 关闭目标标签一侧的所有标签（不含目标本身） */
+function closeTabsAside(sessionId: string, side: 'left' | 'right' | 'others'): void {
+  const idx = openTabs.findIndex((t) => t.sessionId === sessionId)
+  if (idx === -1) return
+  const toRemove =
+    side === 'left' ? openTabs.slice(0, idx)
+    : side === 'right' ? openTabs.slice(idx + 1)
+    : openTabs.filter((_, i) => i !== idx)
+  for (const t of toRemove) {
+    const i = openTabs.findIndex((x) => x.sessionId === t.sessionId)
+    if (i !== -1) openTabs.splice(i, 1)
+  }
+  // 若活动标签被关闭，切到目标标签
+  if (!openTabs.some((t) => t.sessionId === activeTabId)) {
+    void switchToTab(sessionId)
+  }
+  renderTabBar()
+}
+
+document.getElementById('tab-ctx-close-left')?.addEventListener('click', () => {
+  if (activeTabId !== null) closeTabsAside(activeTabId, 'left')
+  hideTabCtxMenu()
+})
+document.getElementById('tab-ctx-close-right')?.addEventListener('click', () => {
+  if (activeTabId !== null) closeTabsAside(activeTabId, 'right')
+  hideTabCtxMenu()
+})
+document.getElementById('tab-ctx-close-others')?.addEventListener('click', () => {
+  if (activeTabId !== null) closeTabsAside(activeTabId, 'others')
+  hideTabCtxMenu()
+})
+
+// Ctrl+W 关闭当前标签
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'w' || e.key === 'W')) {
+    e.preventDefault()
+    if (activeTabId !== null) removeTab(activeTabId)
+  }
+})
+
+function pushTab(s: SessionSummaryDto): void {
+  const existing = openTabs.find((t) => t.sessionId === s.sessionId)
+  if (existing === undefined) {
+    if (openTabs.length >= 8) openTabs.shift()
+    openTabs.push({ sessionId: s.sessionId, title: sessionTitle(s) })
+  } else {
+    existing.title = sessionTitle(s)
+  }
+  activeTabId = s.sessionId
+  renderTabBar()
+}
+
+function removeTab(sessionId: string): void {
+  const idx = openTabs.findIndex((t) => t.sessionId === sessionId)
+  if (idx === -1) return
+  openTabs.splice(idx, 1)
+  if (activeTabId === sessionId) {
+    const next = openTabs[idx] ?? openTabs[idx - 1]
+    if (next !== undefined) {
+      void switchToTab(next.sessionId)
+    } else {
+      activeTabId = null
+      selectedId = null
+      setActiveSessionId(null)
+      msgArea.innerHTML = '<div class="empty-state"><div class="hint">从左侧选择会话以查看消息记录</div></div>'
+      headerTitle.textContent = '请选择一个会话'
+      headerTitle.style.color = 'var(--text-dim)'
+      headerCwd.textContent = ''
+    }
+  }
+  renderTabBar()
+}
+
+async function switchToTab(sessionId: string): Promise<void> {
+  activeTabId = sessionId
+  renderTabBar()
+  try {
+    const session = await invoke('get_session', { sessionId })
+    await origSelectSession(session)
+  } catch {
+    removeTab(sessionId)
+  }
+}
+
+// ── 命令面板（T2.10）Ctrl+K ────────────────────────────────────────────────
+
+let cmdSessions: SessionSummaryDto[] = []
+let cmdIdx = 0
+
+async function openCmdPalette(): Promise<void> {
+  try {
+    const { sessions } = await invoke('list_sessions', { includeArchived: false })
+    cmdSessions = sessions
+  } catch {
+    cmdSessions = []
+  }
+  cmdInput.value = ''
+  cmdIdx = 0
+  renderCmdResults('')
+  cmdPalette.classList.add('visible')
+  cmdInput.focus()
+}
+
+function closeCmdPalette(): void {
+  cmdPalette.classList.remove('visible')
+}
+
+function renderCmdResults(query: string): void {
+  const q = query.toLowerCase().trim()
+  const filtered = (q === ''
+    ? cmdSessions.slice(0, 12)
+    : cmdSessions.filter((s) => {
+        const hay = `${sessionTitle(s)} ${s.cwd} ${s.firstPrompt ?? ''}`.toLowerCase()
+        return hay.includes(q)
+      }).slice(0, 12))
+  cmdIdx = Math.min(cmdIdx, Math.max(0, filtered.length - 1))
+
+  cmdResults.innerHTML = ''
+  if (filtered.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'cmd-empty'
+    empty.textContent = '无匹配会话'
+    cmdResults.appendChild(empty)
+    return
+  }
+  filtered.forEach((s, i) => {
+    const item = document.createElement('div')
+    item.className = 'cmd-item' + (i === cmdIdx ? ' active' : '')
+    const t = document.createElement('div')
+    t.className = 'cmd-item-title'
+    t.textContent = sessionTitle(s)
+    const c = document.createElement('div')
+    c.className = 'cmd-item-cwd'
+    c.textContent = s.cwd
+    item.appendChild(t)
+    item.appendChild(c)
+    item.addEventListener('click', () => { closeCmdPalette(); void selectSession(s) })
+    cmdResults.appendChild(item)
+  })
+}
+
+cmdInput.addEventListener('input', () => { cmdIdx = 0; renderCmdResults(cmdInput.value) })
+cmdInput.addEventListener('keydown', (e) => {
+  const items = Array.from(cmdResults.querySelectorAll<HTMLElement>('.cmd-item'))
+  if (e.key === 'ArrowDown') {
+    e.preventDefault(); cmdIdx = Math.min(cmdIdx + 1, items.length - 1)
+    renderCmdResults(cmdInput.value)
+    items[cmdIdx]?.scrollIntoView({ block: 'nearest' })
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault(); cmdIdx = Math.max(cmdIdx - 1, 0)
+    renderCmdResults(cmdInput.value)
+    items[cmdIdx]?.scrollIntoView({ block: 'nearest' })
+  } else if (e.key === 'Enter') {
+    items[cmdIdx]?.click()
+  } else if (e.key === 'Escape') {
+    closeCmdPalette()
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); void openCmdPalette() }
+})
+
+// ── 会话内搜索（T2.10）Ctrl+F ─────────────────────────────────────────────
+
+let searchMatchEls: HTMLElement[] = []
+let searchMatchIdx = -1
+
+function openSearchBar(): void {
+  searchBar.style.display = 'flex'
+  searchBarInput.focus()
+  searchBarInput.select()
+}
+
+function closeSearchBar(): void {
+  if (searchBar.style.display === 'none' || searchBar.style.display === '') return
+  searchBar.style.display = 'none'
+  searchMatchEls = []; searchMatchIdx = -1; searchBarCount.textContent = ''
+  reRenderMessages()   // 还原高亮
+}
+
+function applySearchHighlights(query: string): void {
+  reRenderMessages()   // 先还原干净 DOM
+  if (query.trim() === '') { searchMatchEls = []; searchMatchIdx = -1; searchBarCount.textContent = ''; return }
+  const q = query.toLowerCase()
+  for (const msgEl of Array.from(msgArea.querySelectorAll<HTMLElement>('.msg'))) {
+    walkAndHighlight(msgEl, q)
+  }
+  searchMatchEls = Array.from(msgArea.querySelectorAll<HTMLElement>('.search-highlight'))
+  searchBarCount.textContent = searchMatchEls.length === 0 ? '无匹配' : `1/${String(searchMatchEls.length)}`
+  if (searchMatchEls.length > 0) { searchMatchIdx = 0; jumpMatch(0) }
+}
+
+function walkAndHighlight(el: Element, q: string): void {
+  if (el.classList.contains('code-body')) return
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent ?? ''
+      const lower = text.toLowerCase()
+      let last = 0; let pos: number
+      const frag = document.createDocumentFragment()
+      while ((pos = lower.indexOf(q, last)) !== -1) {
+        if (pos > last) frag.appendChild(document.createTextNode(text.slice(last, pos)))
+        const span = document.createElement('span')
+        span.className = 'search-highlight'
+        span.textContent = text.slice(pos, pos + q.length)
+        frag.appendChild(span)
+        last = pos + q.length
+      }
+      if (last > 0) {
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)))
+        el.replaceChild(frag, node)
+      }
+    } else if (node instanceof Element) {
+      walkAndHighlight(node, q)
+    }
+  }
+}
+
+function jumpMatch(idx: number): void {
+  if (searchMatchEls.length === 0) return
+  for (const m of searchMatchEls) m.classList.remove('active')
+  const target = searchMatchEls[idx]
+  if (target === undefined) return
+  target.classList.add('active')
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  searchBarCount.textContent = `${String(idx + 1)}/${String(searchMatchEls.length)}`
+}
+
+searchBarInput.addEventListener('input', () => { applySearchHighlights(searchBarInput.value) })
+searchBarInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    if (searchMatchEls.length === 0) return
+    if (e.shiftKey) {
+      searchMatchIdx = (searchMatchIdx - 1 + searchMatchEls.length) % searchMatchEls.length
+    } else {
+      searchMatchIdx = (searchMatchIdx + 1) % searchMatchEls.length
+    }
+    jumpMatch(searchMatchIdx)
+  } else if (e.key === 'Escape') { closeSearchBar() }
+})
+searchBarPrev.addEventListener('click', () => {
+  if (searchMatchEls.length > 0) {
+    searchMatchIdx = (searchMatchIdx - 1 + searchMatchEls.length) % searchMatchEls.length
+    jumpMatch(searchMatchIdx)
+  }
+})
+searchBarNext.addEventListener('click', () => {
+  if (searchMatchEls.length > 0) {
+    searchMatchIdx = (searchMatchIdx + 1) % searchMatchEls.length
+    jumpMatch(searchMatchIdx)
+  }
+})
+searchBarClose.addEventListener('click', () => { closeSearchBar() })
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f' && selectedId !== null) {
+    e.preventDefault(); openSearchBar()
+  }
+})
+
+// ── 全局搜索（T3.2）Ctrl+Shift+F ────────────────────────────────────────────
+
+let globalSearchTimer: ReturnType<typeof setTimeout> | null = null
+
+function openGlobalSearch(): void {
+  globalSearchInput.value = ''
+  globalSearchStatus.textContent = ''
+  globalSearchResults.innerHTML = ''
+  globalSearchOverlay.classList.add('visible')
+  globalSearchInput.focus()
+}
+
+function closeGlobalSearch(): void {
+  globalSearchOverlay.classList.remove('visible')
+}
+
+async function runGlobalSearch(query: string): Promise<void> {
+  const q = query.trim()
+  if (q === '') {
+    globalSearchResults.innerHTML = ''
+    globalSearchStatus.textContent = ''
+    return
+  }
+  globalSearchStatus.textContent = '搜索中…'
+  try {
+    const { hits } = await invoke('search_messages', { query: q, limit: 30 })
+    renderGlobalSearchResults(hits)
+  } catch {
+    globalSearchStatus.textContent = '搜索失败'
+    globalSearchResults.innerHTML = '<div class="gs-empty">搜索请求失败，请确认 server 已启动</div>'
+  }
+}
+
+function renderGlobalSearchResults(
+  hits: Array<{ messageId: string; sessionId: string; snippet: string }>,
+): void {
+  globalSearchStatus.textContent = hits.length === 0 ? '无结果' : `${String(hits.length)} 条`
+  globalSearchResults.innerHTML = ''
+  if (hits.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'gs-empty'
+    empty.textContent = '未找到匹配的消息'
+    globalSearchResults.appendChild(empty)
+    return
+  }
+  for (const hit of hits) {
+    const item = document.createElement('div')
+    item.className = 'gs-item'
+
+    const sessLabel = document.createElement('div')
+    sessLabel.className = 'gs-item-session'
+    sessLabel.textContent = `📂 ${hit.sessionId.slice(0, 16)}…`
+    item.appendChild(sessLabel)
+
+    const snippetEl = document.createElement('div')
+    snippetEl.className = 'gs-item-snippet'
+    snippetEl.textContent = hit.snippet
+    item.appendChild(snippetEl)
+
+    item.addEventListener('click', () => {
+      closeGlobalSearch()
+      void navigateToSearchHit(hit.sessionId)
+    })
+
+    globalSearchResults.appendChild(item)
+  }
+}
+
+async function navigateToSearchHit(sessionId: string): Promise<void> {
+  try {
+    const session = await invoke('get_session', { sessionId })
+    await selectSession(session)
+  } catch {
+    // 会话不存在或加载失败，忽略
+  }
+}
+
+globalSearchInput.addEventListener('input', () => {
+  if (globalSearchTimer !== null) clearTimeout(globalSearchTimer)
+  globalSearchTimer = setTimeout(() => { void runGlobalSearch(globalSearchInput.value) }, 400)
+})
+globalSearchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeGlobalSearch() }
+})
+globalSearchOverlay.addEventListener('click', (e) => {
+  if (e.target === globalSearchOverlay) closeGlobalSearch()
+})
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'F') {
+    e.preventDefault()
+    openGlobalSearch()
+  }
+})
+
+const globalSearchBtn = document.getElementById('global-search-btn') as HTMLButtonElement
+globalSearchBtn.addEventListener('click', () => { openGlobalSearch() })
+
+// ── 活跃会话面板（T3.6 改造）────────────────────────────────────────────────
+// 数据来源：lastSessions.lastModified — 60 秒内有修改视为活跃
+// 外部 Claude Code CLI 写入 JSONL 时会更新 lastModified，无需 server 推流
+
+const ACTIVE_THRESHOLD_MS = 60_000  // 60 秒内修改 = 活跃
+
+function getActiveSessions(): SessionSummaryDto[] {
+  const cutoff = Date.now() - ACTIVE_THRESHOLD_MS
+  return lastSessions.filter((s) => s.lastModified >= cutoff)
+    .sort((a, b) => b.lastModified - a.lastModified)
+}
+
+function updateTaskBadge(): void {
+  const badge = document.getElementById('task-badge')
+  if (badge === null) return
+  const count = getActiveSessions().length
+  badge.textContent = String(count)
+  badge.style.display = count > 0 ? 'inline-flex' : 'none'
+}
+
+function renderTaskPanel(): void {
+  const taskList = document.getElementById('task-list')
+  if (taskList === null) return
+
+  const active = getActiveSessions()
+  if (active.length === 0) {
+    taskList.innerHTML = '<div id="task-empty">近 60 秒内无活跃会话</div>'
+    return
+  }
+
+  taskList.innerHTML = ''
+  const now = Date.now()
+
+  for (const s of active) {
+    const item = document.createElement('div')
+    item.className = 'task-item running'
+
+    // 标题行
+    const header = document.createElement('div')
+    header.className = 'task-item-header'
+    const titleEl = document.createElement('span')
+    titleEl.className = 'task-item-title'
+    titleEl.textContent = sessionTitle(s)
+    titleEl.title = sessionTitle(s)
+    const dot = document.createElement('span')
+    dot.className = 'task-status-dot running'
+    header.appendChild(titleEl)
+    header.appendChild(dot)
+    item.appendChild(header)
+
+    // cwd
+    const cwdEl = document.createElement('div')
+    cwdEl.className = 'task-item-tool'
+    cwdEl.textContent = s.cwd
+    cwdEl.title = s.cwd
+    item.appendChild(cwdEl)
+
+    // 最后活动时间
+    const footer = document.createElement('div')
+    footer.className = 'task-item-footer'
+    const timeEl = document.createElement('span')
+    timeEl.className = 'task-item-time'
+    const secAgo = Math.floor((now - s.lastModified) / 1000)
+    timeEl.textContent = secAgo < 5 ? '刚刚' : `${String(secAgo)}s 前`
+    footer.appendChild(timeEl)
+    item.appendChild(footer)
+
+    // 点击跳转到该会话
+    item.style.cursor = 'pointer'
+    item.addEventListener('click', () => {
+      void selectSession(s)
+      closeTaskPanel()
+    })
+
+    taskList.appendChild(item)
+  }
+}
+
+// 每3秒刷新活跃面板（与 loadSessions 同步）
+setInterval(() => {
+  updateTaskBadge()
+  if (taskPanelOpen) renderTaskPanel()
+}, 3000)
+
+function openTaskPanel(): void {
+  const panel = document.getElementById('task-panel')
+  const btn = document.getElementById('task-panel-btn')
+  if (panel === null) return
+  taskPanelOpen = true
+  panel.classList.add('open')
+  btn?.classList.add('active')
+  renderTaskPanel()
+}
+
+function closeTaskPanel(): void {
+  const panel = document.getElementById('task-panel')
+  const btn = document.getElementById('task-panel-btn')
+  if (panel === null) return
+  taskPanelOpen = false
+  panel.classList.remove('open')
+  btn?.classList.remove('active')
+}
+
+document.getElementById('task-panel-btn')?.addEventListener('click', () => {
+  if (taskPanelOpen) { closeTaskPanel() } else { openTaskPanel() }
+})
+document.getElementById('task-panel-close')?.addEventListener('click', closeTaskPanel)
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'T') {
+    e.preventDefault()
+    if (taskPanelOpen) { closeTaskPanel() } else { openTaskPanel() }
+  }
+})
+
+// ── 设置面板（T3.9）—— 已抽取至 settings.ts，此处只注入回调 ──────────────────
+
+initSettingsPanel({
+  onViewModeChange: (mode) => {
+    viewMode = mode
+    setViewMode(mode)
+    reRenderMessages()
+  },
+  onFilterUserOnlyChange: (val) => { filterUserOnly = val },
+  loadSessions: () => { void loadSessions() },
+  renderSessions: () => { renderSessions(lastSessions) },
+})
+setViewMode(appSettings.viewMode)

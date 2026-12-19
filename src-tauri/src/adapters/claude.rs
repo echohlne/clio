@@ -1,12 +1,13 @@
-// claude.rs — Claude Code 适配器（Layer 3）
+// claude.rs — Claude Code 适配器（Layer 3/4）
 //
 // 读取 Claude Code 写入的 JSONL 会话文件：
 //   <home>/.claude/projects/<cwd-encoded>/<sessionId>.jsonl
 //
 // 实现 SessionStore trait，把 Claude 私有格式翻译成统一 core::model。
+// 工具调用块编码为 ⟪tool:Name⟫{json}⟪/tool⟫（与渲染层 classifyMessage 约定一致）。
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -31,8 +32,11 @@ impl ClaudeAdapter {
     }
 
     fn session_path(&self, native_id: &str) -> Result<PathBuf> {
+        // native_id 可能包含非法文件名字符，做基本清洗防路径穿越
+        if native_id.contains("..") || native_id.contains('/') || native_id.contains('\\') {
+            return Err(anyhow::anyhow!("invalid session id"));
+        }
         let root = self.projects_root();
-        // 遍历所有子目录查找 <native_id>.jsonl
         for dir_entry in std::fs::read_dir(&root)
             .with_context(|| format!("read_dir {}", root.display()))?
         {
@@ -62,6 +66,8 @@ struct RawEntry {
     cwd: Option<String>,
     #[serde(rename = "gitBranch")]
     git_branch: Option<String>,
+    #[serde(rename = "promptSource", alias = "prompt_source")]
+    prompt_source: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,6 +94,42 @@ fn parse_ts(v: &Option<serde_json::Value>) -> u64 {
     }
 }
 
+/// content 数组 → 渲染层字符串。
+/// text 块直接拼接；tool_use / tool_result 编码为 ⟪tool:Name⟫{json}⟪/tool⟫。
+fn extract_content(content: &serde_json::Value) -> String {
+    match content {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(arr) => {
+            let mut out = String::new();
+            for item in arr {
+                let block_type = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                match block_type {
+                    "text" => {
+                        if let Some(t) = item.get("text").and_then(|t| t.as_str()) {
+                            out.push_str(t);
+                        }
+                    }
+                    "tool_use" | "tool_result" => {
+                        let name = item
+                            .get("name")
+                            .and_then(|n| n.as_str())
+                            .unwrap_or("tool");
+                        let payload = match block_type {
+                            "tool_use" => item.get("input").cloned().unwrap_or(serde_json::Value::Null),
+                            _ => item.get("content").cloned().unwrap_or(serde_json::Value::Null),
+                        };
+                        out.push_str(&format!("⟪tool:{}⟫{}⟪/tool⟫", name, payload));
+                    }
+                    _ => { /* thinking 等其他块：跳过（完整模式后续迭代） */ }
+                }
+            }
+            out
+        }
+        _ => String::new(),
+    }
+}
+
+/// 纯文本（first_prompt 预览用，不含工具块编码）
 fn extract_text(content: &serde_json::Value) -> String {
     match content {
         serde_json::Value::String(s) => s.clone(),
@@ -103,51 +145,6 @@ fn extract_text(content: &serde_json::Value) -> String {
             .collect::<Vec<_>>()
             .join(""),
         _ => String::new(),
-    }
-}
-
-fn parse_content(content: &serde_json::Value) -> MessageContent {
-    match content {
-        serde_json::Value::String(s) => MessageContent::Text(s.clone()),
-        serde_json::Value::Array(arr) => {
-            let blocks: Vec<ContentBlock> = arr
-                .iter()
-                .filter_map(|item| {
-                    let block_type = item
-                        .get("type")
-                        .and_then(|t| t.as_str())
-                        .unwrap_or("text")
-                        .to_string();
-                    match block_type.as_str() {
-                        "text" => Some(ContentBlock {
-                            block_type,
-                            text: item.get("text").and_then(|t| t.as_str()).map(|s| s.to_string()),
-                            tool_name: None,
-                            payload: None,
-                        }),
-                        "tool_use" => Some(ContentBlock {
-                            block_type,
-                            text: None,
-                            tool_name: item.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()),
-                            payload: item.get("input").cloned(),
-                        }),
-                        "tool_result" => Some(ContentBlock {
-                            block_type,
-                            text: item.get("content").and_then(|c| c.as_str()).map(|s| s.to_string()),
-                            tool_name: None,
-                            payload: item.get("content").cloned(),
-                        }),
-                        _ => None,
-                    }
-                })
-                .collect();
-            if blocks.is_empty() {
-                MessageContent::Text(String::new())
-            } else {
-                MessageContent::Blocks(blocks)
-            }
-        }
-        _ => MessageContent::Text(String::new()),
     }
 }
 
@@ -174,18 +171,22 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
             Err(_) => continue,
         };
         if let Some(msg) = &entry.message {
-            let role = match msg.role.as_deref() {
-                Some("user") => Role::User,
-                Some("assistant") => Role::Assistant,
-                _ => Role::System,
+            let msg_type = match msg.role.as_deref() {
+                Some("user") => "user",
+                Some("assistant") => "assistant",
+                _ => "system",
             };
             let content = match &msg.content {
-                Some(c) => parse_content(c),
+                Some(c) => extract_content(c),
                 None => continue,
             };
-            // 跳过空消息
-            let is_empty = matches!(&content, MessageContent::Text(t) if t.is_empty());
-            if is_empty { continue; }
+            if content.is_empty() { continue; }
+
+            // 来源：sidechain / injected 上下文等标记
+            let origin = entry.entry_type.as_deref().and_then(|t| match t {
+                "sidechain" => Some("sidechain".to_string()),
+                _ => None,
+            });
 
             let mut extra = HashMap::new();
             if let Some(u) = &msg.usage {
@@ -200,11 +201,11 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
             messages.push(Message {
                 id: entry.uuid.clone().unwrap_or_else(|| format!("auto-{}", messages.len())),
                 session_id: entry.session_id.clone().unwrap_or_else(|| session_id.to_string()),
-                role,
+                msg_type: msg_type.to_string(),
                 content,
-                timestamp: parse_ts(&entry.timestamp),
                 parent_tool_use_id: entry.parent_tool_use_id.clone(),
-                origin: None,
+                timestamp: parse_ts(&entry.timestamp),
+                origin,
                 extra,
             });
         }
@@ -252,6 +253,11 @@ impl SessionStore for ClaudeAdapter {
 
         sessions.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
         Ok(sessions)
+    }
+
+    async fn get_session(&self, native_id: &str) -> Result<Session> {
+        let path = self.session_path(native_id)?;
+        self.read_summary(&path).await
     }
 
     async fn get_messages(
@@ -320,7 +326,7 @@ impl SessionStore for ClaudeAdapter {
             for file_res in std::fs::read_dir(&dir)? {
                 let path = file_res?.path();
                 if path.extension().and_then(|e| e.to_str()) != Some("jsonl") { continue; }
-                let session_id = path.file_stem()
+                let native_id = path.file_stem()
                     .and_then(|s| s.to_str()).unwrap_or("").to_string();
                 let lines = match self.storage.read_lines(&path).await {
                     Ok(l) => l, Err(_) => continue,
@@ -329,7 +335,7 @@ impl SessionStore for ClaudeAdapter {
                     if line.to_lowercase().contains(&q) {
                         hits.push(SearchHit {
                             message_id: String::new(),
-                            session_id: session_id.clone(),
+                            session_id: native_id.clone(),
                             snippet: line.chars().take(200).collect(),
                         });
                         if hits.len() >= limit { break 'outer; }
@@ -340,10 +346,23 @@ impl SessionStore for ClaudeAdapter {
         Ok(hits)
     }
 
+    fn session_file_path(&self, native_id: &str) -> Result<PathBuf> {
+        self.session_path(native_id)
+    }
+
     fn sidecar_path(&self, native_id: &str) -> Result<PathBuf> {
-        // 找到 JSONL 所在目录，sidecar 放在同目录
         let jsonl = self.session_path(native_id)?;
         Ok(jsonl.with_extension("clio.json"))
+    }
+
+    async fn fork(&self, native_id: &str) -> Result<String> {
+        // 复制 JSONL 为新 uuid —— Claude resume 时会把新消息写入 fork 后的文件
+        let src = self.session_path(native_id)?;
+        let new_id = uuid_v4();
+        let dst = src.with_file_name(format!("{}.jsonl", new_id));
+        let bytes = self.storage.read_file(&src).await?;
+        self.storage.write_file(&dst, &bytes).await?;
+        Ok(new_id)
     }
 
     fn resume_command(&self, native_id: &str) -> Option<String> {
@@ -352,7 +371,7 @@ impl SessionStore for ClaudeAdapter {
 }
 
 impl ClaudeAdapter {
-    async fn read_summary(&self, path: &Path) -> Result<Session> {
+    async fn read_summary(&self, path: &std::path::Path) -> Result<Session> {
         let meta = self.storage.file_meta(path).await?;
         let native_id = path.file_stem()
             .and_then(|s| s.to_str()).unwrap_or("").to_string();
@@ -368,27 +387,44 @@ impl ClaudeAdapter {
             let entry: RawEntry = match serde_json::from_str(line) {
                 Ok(e) => e, Err(_) => continue,
             };
-            if entry.entry_type.as_deref() == Some("summary") {
-                if cwd.is_empty() { cwd = entry.cwd.clone().unwrap_or_default(); }
-                if git_branch.is_none() { git_branch = entry.git_branch.clone(); }
-                if created_at == 0 { created_at = parse_ts(&entry.timestamp); }
+            if cwd.is_empty() {
+                if let Some(c) = &entry.cwd { cwd = c.clone(); }
+            }
+            if git_branch.is_none() {
+                git_branch = entry.git_branch.clone();
+            }
+            if created_at == 0 {
+                created_at = parse_ts(&entry.timestamp);
             }
             if first_prompt.is_none() {
                 if let Some(msg) = &entry.message {
                     if msg.role.as_deref() == Some("user") {
                         if let Some(c) = &msg.content {
                             let text = extract_text(c);
-                            if !text.is_empty() {
+                            if !text.is_empty() && !text.starts_with("⟪") && !text.contains("tool_result") {
                                 first_prompt = Some(text.chars().take(200).collect());
-                                is_human_initiated = true;
                             }
                         }
                     }
                 }
             }
+            // promptSource 标记（人类在终端发起）
+            if let Some(ps) = &entry.prompt_source {
+                if ps == "user" { is_human_initiated = true; }
+            }
+        }
+        // 兜底：首条真实用户输入也算人类发起
+        if first_prompt.is_some() { is_human_initiated = true; }
+
+        // cwd 缺失时从父目录名推导（目录名是 cwd 的编码形式）
+        if cwd.is_empty() {
+            if let Some(parent) = path.parent() {
+                if let Some(dir_name) = parent.file_name().and_then(|n| n.to_str()) {
+                    cwd = decode_cwd_dir(dir_name);
+                }
+            }
         }
 
-        // 读 sidecar 元数据（如存在）
         let (archived, tags, custom_title) =
             self.read_sidecar_meta(&native_id).await.unwrap_or_default();
 
@@ -426,4 +462,32 @@ impl ClaudeAdapter {
         let custom_title = v.get("customTitle").and_then(|t| t.as_str()).map(|s| s.to_string());
         Ok((archived, tags, custom_title))
     }
+}
+
+/// Claude projects 子目录名 → cwd（编码规则：路径分隔符与特殊字符替换为 '-'）
+fn decode_cwd_dir(dir_name: &str) -> String {
+    // 简单启发式：Windows 盘符形如 "D--workspaces-sesward"
+    // 无法无损还原（'-' 既可能来自分隔符也可能是原字符），
+    // 读 summary 行里的 cwd 字段是准确来源，这里只做兜底展示。
+    dir_name.to_string()
+}
+
+/// 简易 UUID v4（不引入 uuid crate；fork 场景足够）
+fn uuid_v4() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let pid = std::process::id() as u64;
+    let x = ms ^ (pid << 32) ^ rand_seed();
+    format!("{:016x}{:016x}", x, x.rotate_left(29) ^ 0x9e37_79b9_7f4a_7c15)
+}
+
+fn rand_seed() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0)
 }
