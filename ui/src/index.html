@@ -6,14 +6,12 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' http://localhost:3080 ipc: http://ipc.localhost; script-src 'self' 'unsafe-inline' http://localhost:3080; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost">
   <title>clio</title>
   <style>
-    /* ── 字体链 ────────────────────────────────────────────────────────────── */
+    /* ── 字体链（Inter 优先，优于 Segoe UI 的视觉均匀度）── */
     :root {
-      --font-sans: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei",
-                   "PingFang SC", "Hiragino Sans GB", sans-serif,
-                   "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
-      --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, "Courier New",
-                   "Microsoft YaHei UI", "Microsoft YaHei", monospace,
-                   "Segoe UI Emoji", "Apple Color Emoji";
+      --font-sans: "Inter", "SF Pro Text", "Segoe UI", "Microsoft YaHei UI",
+                   "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas,
+                   "Microsoft YaHei UI", monospace;
 
       /* ── 深色主题（蓝紫 · VS Code Dark+ 系）── */
       --bg:        #0f0f14;
@@ -100,15 +98,6 @@
       height: 36px;
       background: var(--bg-alt);
       border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-    /* 顶栏左侧 app 名称 */
-    #toolbar-title {
-      font-size: 0.88rem;
-      font-weight: 700;
-      letter-spacing: 0.3px;
-      color: var(--accent);
-      margin-right: 4px;
       flex-shrink: 0;
     }
     .toolbar-spacer { flex: 1; }
@@ -1775,16 +1764,15 @@
 </head>
 <body>
 
-  <!-- 顶栏：app 名 + 操作按钮，搜索已移至侧栏 -->
+  <!-- 顶栏：操作按钮（窗口标题已显示应用名，不再重复） -->
   <div id="toolbar">
-    <span id="toolbar-title">clio</span>
     <div class="toolbar-spacer"></div>
     <button id="refresh-btn" class="toolbar-btn toolbar-btn-icon" title="刷新会话列表 (F5)">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 2.5A6.5 6.5 0 1 0 14.5 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M11 2.5h2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <button id="global-search-btn" class="toolbar-btn" title="全局搜索消息内容 (Ctrl+Shift+F)">
+    <button id="global-search-btn" class="toolbar-btn" title="全文搜索消息内容 (Ctrl+Shift+F)">
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      全局搜索
+      全文搜索
     </button>
     <button id="task-panel-btn" class="toolbar-btn" title="活跃会话 (Ctrl+Shift+T)">
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5v3.5l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1817,7 +1805,7 @@
         <span id="sidebar-search-icon">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </span>
-        <input id="search-input" type="text" placeholder="搜索会话…" autocomplete="off" />
+        <input id="search-input" type="text" placeholder="按名称 / 目录筛选会话…" autocomplete="off" />
         <button id="search-clear" class="search-clear-btn" title="清除" style="display:none">
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
@@ -2047,8 +2035,8 @@
         <div class="settings-section">
           <div class="settings-section-title">关于</div>
           <div class="settings-about">
-            <div class="settings-about-name">Sesward</div>
-            <div class="settings-about-desc">Claude Code 会话管理器</div>
+            <div class="settings-about-name">clio</div>
+            <div class="settings-about-desc">Claude Code 会话浏览器</div>
           </div>
         </div>
       </div>

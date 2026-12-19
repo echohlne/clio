@@ -19,10 +19,12 @@ export function relativeTime(ms: number): string {
 }
 
 export function formatMsgTimeShort(ms: number, tz: string): string {
+  const d = new Date(ms)
   return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
     hour12: false, timeZone: tz,
-  }).format(new Date(ms))
+  }).format(d).replace(/\//g, '-')
 }
 
 export function escapeHtml(str: string): string {
