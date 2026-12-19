@@ -89,17 +89,6 @@
       text-rendering: optimizeLegibility;
     }
 
-    /* ── 顶栏：精简为纯工具栏（搜索移入侧栏）── */
-    #toolbar {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 0 10px;
-      height: 36px;
-      background: var(--bg-alt);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
     /* ── 菜单栏（替代顶栏按钮）── */
     #menubar {
       display: flex;
@@ -224,39 +213,7 @@
       vertical-align: middle;
     }
 
-    /* ── 顶栏按钮 ── */
-    .toolbar-btn {
-      background: var(--bg-hover);
-      border: 1px solid var(--border-mid);
-      color: var(--text-muted);
-      border-radius: 6px;
-      padding: 0 10px;
-      font-size: 0.88rem;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s;
-      font-family: var(--font-sans);
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      height: 26px;
-      line-height: 1;
-      letter-spacing: 0.1px;
-    }
-    .toolbar-btn:hover {
-      background: color-mix(in srgb, var(--accent) 10%, var(--bg-hover));
-      border-color: color-mix(in srgb, var(--accent) 40%, var(--border-mid));
-      color: var(--text);
-      box-shadow: 0 1px 3px rgba(0,0,0,0.12);
-    }
-    .toolbar-btn:active { transform: scale(0.97); }
-    .toolbar-btn.active {
-      background: color-mix(in srgb, var(--accent) 18%, var(--bg-input));
-      border-color: color-mix(in srgb, var(--accent) 55%, var(--border-mid));
-      color: var(--accent);
-    }
-
-    /* ── 主체两栏 ── */
+    /* ── 主体两栏 ── */
     #layout {
       display: flex;
       flex: 1;
@@ -1107,23 +1064,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* ── 工具栏分隔线 + 图标按钮 ── */
-    .toolbar-sep {
-      width: 1px;
-      height: 16px;
-      background: var(--border-mid);
-      flex-shrink: 0;
-      margin: 0 1px;
-      opacity: 0.5;
-    }
-    .toolbar-btn-icon {
-      min-width: 28px;
-      padding: 4px 6px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
     /* ── 会话列表项：标题行（标题 + 相对时间同行）── */
     .session-title-row {
       display: flex;
@@ -1505,6 +1445,18 @@
       font-weight: 600;
       color: var(--text);
     }
+    .settings-close-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-dim);
+      cursor: pointer;
+      width: 24px; height: 24px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 4px;
+      font-size: 1.1rem;
+      transition: background 0.1s, color 0.1s;
+    }
+    .settings-close-btn:hover { background: var(--bg-hover); color: var(--text); }
     #settings-body {
       flex: 1;
       overflow-y: auto;
@@ -1856,7 +1808,7 @@
     <div id="settings-panel">
       <div id="settings-header">
         <span>设置</span>
-        <button id="settings-close" class="toolbar-btn toolbar-btn-icon" title="关闭 (Esc)">×</button>
+        <button id="settings-close" class="settings-close-btn" title="关闭 (Esc)">×</button>
       </div>
       <div id="settings-body">
         <div class="settings-section">
