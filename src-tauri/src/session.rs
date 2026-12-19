@@ -5,9 +5,8 @@
 //
 // 每行是一个 JSON 对象，格式参考 claude-code SDK MessageParam。
 
-use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -104,8 +103,10 @@ struct RawUsage {
 
 /// 返回 claude projects 根目录
 pub fn claude_projects_dir() -> PathBuf {
-    let home = dirs_sys::home_dir().unwrap_or_else(|| PathBuf::from("C:/Users/admin"));
-    home.join(".claude").join("projects")
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_else(|_| "C:/Users/admin".to_string());
+    PathBuf::from(home).join(".claude").join("projects")
 }
 
 /// 扫描所有 .jsonl 文件，返回会话摘要列表（按 lastModified 降序）
@@ -382,12 +383,48 @@ fn extract_text(content: &serde_json::Value) -> String {
 fn parse_ts(v: &Option<serde_json::Value>) -> u64 {
     match v {
         Some(serde_json::Value::Number(n)) => n.as_f64().map(|f| f as u64).unwrap_or(0),
-        Some(serde_json::Value::String(s)) => {
-            // ISO 8601 → ms（简单实现）
-            0 // TODO: proper ISO parse
+        Some(serde_json::Value::String(_s)) => {
+            // TODO: proper ISO 8601 parse
+            0
         }
         _ => 0,
     }
+}
+
+
+/// 全文搜索（扫描所有 JSONL 文件，返回命中片段）
+pub fn search(query: &str, limit: usize) -> Result<Vec<crate::commands::SearchHit>> {
+    let root = claude_projects_dir();
+    let q = query.to_lowercase();
+    let mut hits: Vec<crate::commands::SearchHit> = Vec::new();
+
+    'outer: for entry in WalkDir::new(&root).min_depth(2).max_depth(2).into_iter().flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+            continue;
+        }
+        let session_id = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        let file = match File::open(path) { Ok(f) => f, Err(_) => continue };
+        let reader = BufReader::new(file);
+        for line in reader.lines() {
+            let line = match line { Ok(l) => l, Err(_) => continue };
+            let lower = line.to_lowercase();
+            if lower.contains(&q) {
+                let snippet: String = line.chars().take(200).collect();
+                hits.push(crate::commands::SearchHit {
+                    message_id: String::new(),
+                    session_id: session_id.clone(),
+                    snippet,
+                });
+                if hits.len() >= limit { break 'outer; }
+            }
+        }
+    }
+    Ok(hits)
 }
 
 fn encode_cursor(offset: usize) -> String {
