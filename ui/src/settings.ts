@@ -75,13 +75,13 @@ export function applyFontSize(size: number): void {
   document.body.classList.remove('font-small', 'font-large')
 }
 
-/** 按标签名 hash 从用户配置的调色板取色 */
+/** 按标签名 hash 从用户配置的调色板取色 — alpha 叠加，深色/浅色主题通用 */
 export function tagColor(tag: string): string {
   let h = 0
   for (let i = 0; i < tag.length; i++) h = (h * 31 + tag.charCodeAt(i)) & 0xffff
   const palette = appSettings.tagPalette.length > 0 ? appSettings.tagPalette : DEFAULT_SETTINGS.tagPalette
   const hue = palette[h % palette.length]!
-  return `background:hsl(${String(hue)},60%,20%);color:hsl(${String(hue)},70%,72%);border:1px solid hsl(${String(hue)},50%,30%)`
+  return `background:color-mix(in srgb,hsl(${String(hue)},75%,55%) 16%,transparent);color:hsl(${String(hue)},75%,62%);border:1px solid color-mix(in srgb,hsl(${String(hue)},65%,55%) 32%,transparent)`
 }
 
 export const PALETTE_PRESETS: Array<{ hue: number; name: string }> = [
