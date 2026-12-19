@@ -3,22 +3,22 @@
 
 import {
   relativeTime, escapeHtml, cwdShort, sessionDisplayTitle,
-} from './.ts'
+} from './pure.ts'
 import {
   getViewState, setActiveSessionId,
   initFromTailPage, appendNewMessages, prependOlderMessages, nextOlderOffset,
   setWindow,
   type ViewMessage,
-} from './.ts'
+} from './session-view.ts'
 import {
   appSettings, tagColor, applyFonts, applyTheme, applyFontSize,
   initSettingsPanel,
-} from './.ts'
+} from './settings.ts'
 import {
-  VIRTUAL_CHUNK, renderMessage, appendMsg, fmtBytes, setViewMode,
+  VIRTUAL_CHUNK, appendMsg, fmtBytes, setViewMode,
   resetLastRenderedDate, getLastRenderedDate, setLastRenderedDate,
   DISPLAY_TZ,
-} from './.ts'
+} from './message-render.ts'
 import { invoke } from '@tauri-apps/api/core'
 
 
@@ -56,10 +56,8 @@ let ctxTarget: SessionSummaryDto | null = null
 /** 仅显示用户发起的会话（隐藏工具/子代理/API 创建的会话）*/
 let filterUserOnly = appSettings.filterUserOnly
 let searchQuery = ''
-/** 视图模式：clean = 用户输入 + 模型回复；full = 含 thinking/工具调用/结果 */
-let viewMode: 'clean' | 'full' = appSettings.viewMode
-/** 当前选中会话上次已知的 lastModified（用于检测是否有新消息） */
-let currentSessionLastModified = 0
+/** 视图模式：clean = 用户输入 + 模型回复；full = 含 thinking/工具调用/结果 (persisted in settings) */
+// viewMode read via appSettings.viewMode — local var removed (unused)
 /** 上次渲染的会话列表（供相对时间自动刷新用）*/
 let lastSessions: SessionSummaryDto[] = []
 
@@ -193,13 +191,9 @@ async function loadSessions(): Promise<void> {
     if (appSettings.filterArchived) opts.includeArchived = true
     if (searchQuery.trim()) opts.search = searchQuery.trim()
 
-    let { sessions: list, total } = await invoke('list_sessions', opts)
-
-    // 仅用户发起：使用 isHumanInitiated 字段（基于 JSONL promptSource 检测，比 firstPrompt 更准确）
-    if (filterUserOnly) {
-      list = list.filter((s) => s.isHumanInitiated)
-      total = list.length
-    }
+    const { sessions: rawList, total: rawTotal } = await invoke<{ sessions: SessionSummaryDto[]; total: number }>('list_sessions', opts)
+    const list = filterUserOnly ? rawList.filter((s) => s.isHumanInitiated) : rawList
+    const total = filterUserOnly ? list.length : rawTotal
 
     renderSessions(list)
     lastSessions = list
@@ -213,7 +207,6 @@ async function loadSessions(): Promise<void> {
     if (selectedId !== null) {
       const updated = list.find((s) => s.sessionId === selectedId)
       if (updated !== undefined) {
-        currentSessionLastModified = updated.lastModified
         // 用户未向上滚动时才自动重载（避免打断历史浏览）
         const atBottom = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight < 120
         if (atBottom) {
@@ -246,7 +239,7 @@ async function reloadCurrentSession(_s: SessionSummaryDto): Promise<void> {
 
     if (st.tailAnchorUuid !== null) {
       // 尾部加载模式：用 getLastMessages(60) + UUID 锚点，只取锚点后的新消息
-      const tail = await invoke('get_last_messages', { sessionId: selectedId, count: 60 })
+      const tail = await invoke<MessagePageDto>('get_last_messages', { sessionId: selectedId, count: 60 })
       const idx = tail.messages.findIndex((m) => m.uuid === st.tailAnchorUuid)
       if (idx === -1) {
         // 锚点不在窗口里（新消息很多）→ 全部视为新消息，用 UUID 去重
@@ -259,7 +252,7 @@ async function reloadCurrentSession(_s: SessionSummaryDto): Promise<void> {
       // 正常 offset 分页模式
       const nextOffset = st.headOffset + st.messages.length
       const nextCursor = nextOffset > 0 ? btoa(JSON.stringify({ offset: nextOffset })) : null
-      const page = await invoke('get_messages', { sessionId: selectedId, cursor: nextCursor, pageSize: 50 })
+      const page = await invoke<MessagePageDto>('get_messages', { sessionId: selectedId, cursor: nextCursor, pageSize: 50 })
       const knownUuids = new Set(st.messages.map((m) => m.uuid))
       newMsgs = page.messages.filter((m) => !knownUuids.has(m.uuid))
     }
@@ -297,7 +290,6 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
   const st = vs()
   st.lastModified = s.lastModified
   ctxTarget = s
-  currentSessionLastModified = s.lastModified
 
   // 更新右侧标题
   const title = sessionTitle(s)
@@ -351,7 +343,7 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
     metaEl.textContent = `开始 ${startStr} · 最后活动 ${modStr} · ${fmtBytes(s.fileSize)}`
     // 异步加载 token 用量（JSONL 扫描可能较慢，不阻塞 UI）
     const capturedSid = s.sessionId
-    void invoke('get_usage', { sessionId: s.sessionId }).then((u) => {
+    void invoke<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number }>('get_usage', { sessionId: s.sessionId }).then((u) => {
       if (capturedSid !== selectedId) return
       const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
       const totalIn = u.inputTokens + u.cacheReadTokens + u.cacheCreationTokens
@@ -371,9 +363,9 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
   msgArea.innerHTML = '<div class="msg-loading">加载消息中…</div>'
 
   // 单次调用从 JSONL 末尾反向读取最新消息（O(N)，无多次往返）
-  const rawPage = await invoke('get_last_messages', { sessionId: s.sessionId, count: 200 })
+  const rawPage = await invoke<MessagePageDto>('get_last_messages', { sessionId: s.sessionId, count: 200 })
     .catch(() => ({ messages: [] as MessagePageDto['messages'], cursor: null, hasMore: false }))
-  const page: { messages: MessagePageDto['messages']; hasMore: boolean; totalCount?: number } = rawPage
+  const page = rawPage
 
   // 会话可能已被切换：丢弃过期结果
   if (s.sessionId !== selectedId) return
@@ -404,17 +396,9 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
 }
 
 
-/** 从 fileSize 估算初始加载 offset（从末尾开始，让用户看到最新消息）
- *  estimatedTotal 超出实际消息数时 SDK 返回空，selectSession 会自动折半重试。
+/** 从 fileSize 估算初始加载 offset — 已废弃：selectSession 现用 getLastMessages 尾部分页。
  */
-function estimateLastPageCursor(fileSize: number, pageSize: number): string | null {
-  if (fileSize <= 0) return null
-  // 实测 JSONL 每条消息（含工具调用）平均约 8000 字节；用更保守的值减少折半次数
-  const estimatedTotal = Math.floor(fileSize / 8000)
-  const startOffset = Math.max(0, estimatedTotal - pageSize)
-  if (startOffset === 0) return null
-  return btoa(JSON.stringify({ offset: startOffset }))
-}
+// (removed: estimateLastPageCursor — superseded by get_last_messages tail paging)
 
 /** 从 cursor 解码 offset（供计算"加载更早"用） */
 function decodeCursorOffset(cursor: string | null): number {
@@ -430,7 +414,7 @@ function decodeCursorOffset(cursor: string | null): number {
 
 async function loadMessages(sessionId: string, cursor: string | null, append: boolean): Promise<void> {
   try {
-    const page = await invoke('get_messages', { sessionId, cursor, pageSize: 50 })
+    const page = await invoke<MessagePageDto>('get_messages', { sessionId, cursor, pageSize: 50 })
     const st = getViewState(sessionId)
 
     if (!append) {
@@ -526,7 +510,7 @@ document.getElementById('ctx-copy-id')?.addEventListener('click', () => {
 
 document.getElementById('ctx-copy-resume')?.addEventListener('click', () => {
   if (ctxTarget) {
-    void invoke('resume_command', { sessionId: ctxTarget.sessionId }).then((cmd) => {
+    void invoke<string>('resume_command', { sessionId: ctxTarget.sessionId }).then((cmd) => {
       void navigator.clipboard.writeText(cmd)
     })
   }
@@ -540,7 +524,7 @@ document.getElementById('ctx-open-terminal')?.addEventListener('click', () => {
 
 document.getElementById('ctx-fork')?.addEventListener('click', () => {
   if (ctxTarget) {
-    void invoke<{ sessionId: string }>('fork_session', ctxTarget.sessionId).then(() => {
+    void invoke('fork_session', { sessionId: ctxTarget.sessionId }).then(() => {
       void loadSessions()
     })
   }
@@ -740,8 +724,7 @@ msgArea.addEventListener('scroll', () => {
   void loadMessages(selectedId, olderCursor, true).finally(() => { loadingOlder = false })
 })
 
-// ── 视图模式切换（已迁移至设置面板，保留 updateViewToggle 供 reRenderMessages 调用）────
-function updateViewToggle(): void { /* no-op: view toggle removed from toolbar */ }
+// ── 视图模式切换（已迁移至设置面板；reRenderMessages 直接读取 appSettings.viewMode）──
 
 // ── 选中会话时维护标签页 / 搜索栏 ──────────────────────────────────────────
 
@@ -915,7 +898,7 @@ async function switchToTab(sessionId: string): Promise<void> {
   activeTabId = sessionId
   renderTabBar()
   try {
-    const session = await invoke('get_session', { sessionId })
+    const session = await invoke<SessionSummaryDto>('get_session', { sessionId })
     await origSelectSession(session)
   } catch {
     removeTab(sessionId)
@@ -929,7 +912,7 @@ let cmdIdx = 0
 
 async function openCmdPalette(): Promise<void> {
   try {
-    const { sessions } = await invoke('list_sessions', { includeArchived: false })
+    const { sessions } = await invoke<{ sessions: SessionSummaryDto[] }>('list_sessions', { includeArchived: false })
     cmdSessions = sessions
   } catch {
     cmdSessions = []
@@ -1123,7 +1106,7 @@ async function runGlobalSearch(query: string): Promise<void> {
   }
   globalSearchStatus.textContent = '搜索中…'
   try {
-    const { hits } = await invoke('search_messages', { query: q, limit: 30 })
+    const { hits } = await invoke<{ hits: Array<{ messageId: string; sessionId: string; snippet: string }> }>('search_messages', { query: q, limit: 30 })
     renderGlobalSearchResults(hits)
   } catch {
     globalSearchStatus.textContent = '搜索失败'
@@ -1168,7 +1151,7 @@ function renderGlobalSearchResults(
 
 async function navigateToSearchHit(sessionId: string): Promise<void> {
   try {
-    const session = await invoke('get_session', { sessionId })
+    const session = await invoke<SessionSummaryDto>('get_session', { sessionId })
     await selectSession(session)
   } catch {
     // 会话不存在或加载失败，忽略
@@ -1315,7 +1298,6 @@ document.addEventListener('keydown', (e) => {
 
 initSettingsPanel({
   onViewModeChange: (mode) => {
-    viewMode = mode
     setViewMode(mode)
     reRenderMessages()
   },

@@ -3,8 +3,8 @@
 
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
-import { formatMsgTimeShort as _fmtShort, parseContentParts, classifyMessage } from './.ts'
-import type { ViewMessage } from './.ts'
+import { formatMsgTimeShort as _fmtShort, parseContentParts, classifyMessage } from './pure.ts'
+import type { ViewMessage } from './session-view.ts'
 import hljs from 'highlight.js/lib/core'
 import langTS from 'highlight.js/lib/languages/typescript'
 import langJS from 'highlight.js/lib/languages/javascript'
