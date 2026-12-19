@@ -1,0 +1,17 @@
+# Rust
+target/
+
+# Node / frontend
+node_modules/
+dist/
+
+# Tauri build
+src-tauri/gen/
+
+# Editor
+.idea/
+.vscode/
+
+# OS
+Thumbs.db
+.DS_Store
