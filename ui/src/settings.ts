@@ -178,18 +178,18 @@ export function syncSettingsUI(): void {
 }
 
 export function openSettings(): void {
-  const overlay = document.getElementById('settings-overlay')
-  if (overlay === null) return
-  overlay.style.display = 'flex'
+  const bar = document.getElementById('settings-bar')
+  if (bar === null) return
+  bar.style.display = 'flex'
   syncSettingsUI()
   void refreshServerStatus()
   void refreshClaudeStatus()
 }
 
 export function closeSettings(): void {
-  const overlay = document.getElementById('settings-overlay')
-  if (overlay === null) return
-  overlay.style.display = 'none'
+  const bar = document.getElementById('settings-bar')
+  if (bar === null) return
+  bar.style.display = 'none'
 }
 
 async function refreshServerStatus(): Promise<void> {
@@ -329,13 +329,22 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
     cb.loadSessions()
   })
 
-  document.getElementById('settings-btn')?.addEventListener('click', openSettings)
-  document.getElementById('settings-close')?.addEventListener('click', closeSettings)
-  document.getElementById('settings-overlay')?.addEventListener('click', (e) => {
-    if (e.target === document.getElementById('settings-overlay')) closeSettings()
+  document.getElementById('settings-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const bar = document.getElementById('settings-bar')
+    if (bar === null) return
+    if (bar.style.display === 'flex') { closeSettings() } else { openSettings() }
   })
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); openSettings() }
+  })
+  document.addEventListener('click', (e) => {
+    const bar = document.getElementById('settings-bar')
+    const btn = document.getElementById('settings-btn')
+    if (bar === null || bar.style.display !== 'flex') return
+    if (btn !== null && btn.contains(e.target as Node)) return
+    if (bar.contains(e.target as Node)) return
+    closeSettings()
   })
   document.getElementById('status-conn')?.addEventListener('click', () => { openSettings() })
   initClaudePathSection(cb.promptDialog)

@@ -93,11 +93,7 @@ const cmdPalette = document.getElementById('cmd-palette') as HTMLElement
 const cmdInput = document.getElementById('cmd-input') as HTMLInputElement
 const cmdResults = document.getElementById('cmd-results') as HTMLElement
 
-// T3.2 全局搜索 DOM
-const globalSearchOverlay = document.getElementById('global-search-overlay') as HTMLElement
-const globalSearchInput = document.getElementById('global-search-input') as HTMLInputElement
-const globalSearchStatus = document.getElementById('global-search-status') as HTMLElement
-const globalSearchResults = document.getElementById('global-search-results') as HTMLElement
+// T3.2 全局搜索 → 已合并至侧栏全文搜索（searchFullText）
 
 // 滚到底部浮动按钮 DOM
 const scrollBottomBtn = document.getElementById('scroll-bottom-btn') as HTMLButtonElement
@@ -150,7 +146,7 @@ function renderMetaEl(el: HTMLElement): void {
 
 // ── 会话列表渲染 ───────────────────────────────────────────────────────────
 
-function renderSessions(list: SessionSummaryDto[]): void {
+function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, string>): void {
   sessionList.innerHTML = ''
   if (list.length === 0) {
     sessionList.innerHTML = '<li class="session-empty">无会话</li>'
@@ -161,10 +157,7 @@ function renderSessions(list: SessionSummaryDto[]): void {
     const isActive = (Date.now() - s.lastModified) < 60_000
     li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '') + (isActive ? ' active' : '')
     li.dataset['sid'] = s.sessionId
-    // 非用户发起的会话加 API 标记（基于 JSONL promptSource 检测）
-    // cwd：使用 pure.ts 的 cwdShort 函数（跨平台，保留根前缀）
     const cwd = cwdShort(s.cwd)
-    // 会话开始时间：格式 MM-DD HH:mm
     const startDate = new Date(s.createdAt)
     const startStr = new Intl.DateTimeFormat('zh-CN', {
       month: '2-digit', day: '2-digit',
@@ -177,12 +170,17 @@ function renderSessions(list: SessionSummaryDto[]): void {
     const activeDot = isActive
       ? '<span class="session-active-dot" title="活跃中（60s内有修改）"></span>'
       : ''
+    const snippet = snippetMap?.get(s.sessionId)
+    const snippetHtml = snippet !== undefined
+      ? `<div class="session-snippet">${escapeHtml(snippet.slice(0, 120))}</div>`
+      : ''
     li.innerHTML = `
       <div class="session-title-row">
         ${activeDot}<span class="session-title">${escapeHtml(sessionTitle(s))}</span>
         <span class="session-time session-modified">${relativeTime(s.lastModified)}</span>
       </div>
       <div class="session-cwd" title="${escapeHtml(s.cwd)}">${escapeHtml(cwd)}</div>
+      ${snippetHtml}
       <div class="session-meta">
         <span class="session-time">${startStr}</span>
         ${originBadge}
@@ -721,7 +719,11 @@ searchInput.addEventListener('input', () => {
   if (searchTimer !== null) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
     searchQuery = searchInput.value
-    void loadSessions()
+    if (searchQuery.trim() !== '') {
+      void searchFullText(searchQuery)
+    } else {
+      void loadSessions()
+    }
   }, 300)
 })
 
@@ -1105,105 +1107,48 @@ document.addEventListener('keydown', (e) => {
   }
 })
 
-// ── 全局搜索（T3.2）Ctrl+Shift+F ────────────────────────────────────────────
+// ── 全文搜索（侧栏，合并自 T3.2 全局搜索）────────────────────────────────────
 
-let globalSearchTimer: ReturnType<typeof setTimeout> | null = null
-
-function openGlobalSearch(): void {
-  globalSearchInput.value = ''
-  globalSearchStatus.textContent = ''
-  globalSearchResults.innerHTML = ''
-  globalSearchOverlay.classList.add('visible')
-  globalSearchInput.focus()
-}
-
-function closeGlobalSearch(): void {
-  globalSearchOverlay.classList.remove('visible')
-}
-
-async function runGlobalSearch(query: string): Promise<void> {
+/** 侧栏全文搜索：调用 search_messages，按 sessionId 分组，渲染匹配会话 */
+async function searchFullText(query: string): Promise<void> {
   const q = query.trim()
-  if (q === '') {
-    globalSearchResults.innerHTML = ''
-    globalSearchStatus.textContent = ''
-    return
-  }
-  globalSearchStatus.textContent = '搜索中…'
+  if (q === '') { void loadSessions(); return }
+  sessionList.innerHTML = '<li class="session-empty">搜索中…</li>'
   try {
-    const { hits } = await invoke<{ hits: Array<{ messageId: string; sessionId: string; snippet: string }> }>('search_messages', { query: q, limit: 30 })
-    renderGlobalSearchResults(hits)
+    const { hits } = await invoke<{ hits: Array<{ messageId: string; sessionId: string; snippet: string }> }>(
+      'search_messages', { query: q, limit: 50 }
+    )
+    // 按 sessionId 去重，保留首条 snippet
+    const snippetMap = new Map<string, string>()
+    for (const h of hits) {
+      if (!snippetMap.has(h.sessionId)) snippetMap.set(h.sessionId, h.snippet)
+    }
+    if (snippetMap.size === 0) {
+      sessionList.innerHTML = '<li class="session-empty">无匹配消息</li>'
+      sessionCount.textContent = '0'
+      return
+    }
+    // 解析会话：先查缓存，再 fallback get_session
+    const sessions: SessionSummaryDto[] = []
+    for (const sid of snippetMap.keys()) {
+      const cached = lastSessions.find((s) => s.sessionId === sid)
+      if (cached !== undefined) {
+        sessions.push(cached)
+      } else {
+        try {
+          const s = await invoke<SessionSummaryDto>('get_session', { sessionId: sid })
+          sessions.push(s)
+        } catch { /* session gone */ }
+      }
+    }
+    renderSessions(sessions, snippetMap)
+    sessionCount.textContent = String(sessions.length)
   } catch {
-    globalSearchStatus.textContent = '搜索失败'
-    globalSearchResults.innerHTML = '<div class="gs-empty">搜索请求失败，请确认 server 已启动</div>'
+    sessionList.innerHTML = '<li class="session-empty">搜索失败</li>'
   }
 }
 
-function renderGlobalSearchResults(
-  hits: Array<{ messageId: string; sessionId: string; snippet: string }>,
-): void {
-  globalSearchStatus.textContent = hits.length === 0 ? '无结果' : `${String(hits.length)} 条`
-  globalSearchResults.innerHTML = ''
-  if (hits.length === 0) {
-    const empty = document.createElement('div')
-    empty.className = 'gs-empty'
-    empty.textContent = '未找到匹配的消息'
-    globalSearchResults.appendChild(empty)
-    return
-  }
-  for (const hit of hits) {
-    const item = document.createElement('div')
-    item.className = 'gs-item'
-
-    const sessLabel = document.createElement('div')
-    sessLabel.className = 'gs-item-session'
-    sessLabel.textContent = `📂 ${hit.sessionId.slice(0, 16)}…`
-    item.appendChild(sessLabel)
-
-    const snippetEl = document.createElement('div')
-    snippetEl.className = 'gs-item-snippet'
-    snippetEl.textContent = hit.snippet
-    item.appendChild(snippetEl)
-
-    item.addEventListener('click', () => {
-      closeGlobalSearch()
-      void navigateToSearchHit(hit.sessionId)
-    })
-
-    globalSearchResults.appendChild(item)
-  }
-}
-
-async function navigateToSearchHit(sessionId: string): Promise<void> {
-  try {
-    const session = await invoke<SessionSummaryDto>('get_session', { sessionId })
-    await selectSession(session)
-  } catch {
-    // 会话不存在或加载失败，忽略
-  }
-}
-
-globalSearchInput.addEventListener('input', () => {
-  if (globalSearchTimer !== null) clearTimeout(globalSearchTimer)
-  globalSearchTimer = setTimeout(() => { void runGlobalSearch(globalSearchInput.value) }, 400)
-})
-globalSearchInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closeGlobalSearch() }
-})
-globalSearchOverlay.addEventListener('click', (e) => {
-  if (e.target === globalSearchOverlay) closeGlobalSearch()
-})
-
-document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'F') {
-    e.preventDefault()
-    openGlobalSearch()
-  }
-})
-
-const globalSearchBtn = document.getElementById('global-search-btn') as HTMLButtonElement
-globalSearchBtn.addEventListener('click', () => { openGlobalSearch() })
-
-// ── 设置面板（T3.9）—— 已抽取至 settings.ts，此处只注入回调 ──────────────────
+// ── 设置栏（T3.9）—— 已抽取至 settings.ts，此处只注入回调 ──────────────────
 
 initSettingsPanel({
   onViewModeChange: (mode) => {
