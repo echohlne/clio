@@ -26,6 +26,7 @@ async-trait = "0.1"
 dirs = "5"
 base64 = "0.22"
 tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
+chrono = "0.4"
 
 [profile.release]
 panic = "abort"

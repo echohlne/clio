@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use chrono;
 use async_trait::async_trait;
 use serde::Deserialize;
 
@@ -90,6 +91,11 @@ struct RawUsage {
 fn parse_ts(v: &Option<serde_json::Value>) -> u64 {
     match v {
         Some(serde_json::Value::Number(n)) => n.as_f64().map(|f| f as u64).unwrap_or(0),
+        // Claude JSONL 的 timestamp 是 RFC3339/ISO8601 字符串（含毫秒与时区偏移）
+        Some(serde_json::Value::String(s)) => chrono::DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|dt| dt.timestamp_millis() as u64)
+            .unwrap_or(0),
         _ => 0,
     }
 }
