@@ -1,6 +1,8 @@
 // settings.ts — AppSettings 模型 + 应用外观 + 设置面板 UI（T3.9）
 // 无外部 renderer 模块依赖，只用 DOM / localStorage。
 
+import { invoke } from '@tauri-apps/api/core'
+
 export interface AppSettings {
   theme: 'dark' | 'light'
   viewMode: 'clean' | 'full'
@@ -195,12 +197,11 @@ async function refreshServerStatus(): Promise<void> {
   const verEl  = document.getElementById('settings-server-version')
   if (connEl === null) return
   try {
-    const bridge = (window as unknown as { sesward?: { hello: () => Promise<{ ok: boolean; client: string; version: string }> } }).sesward
-    const info = await bridge?.hello()
-    if (info?.ok === true) {
+    const info = await invoke<{ ok: boolean; client: string; version: string }>('hello')
+    if (info.ok) {
       connEl.textContent = '● 已连接'
       connEl.className = 'settings-value conn-ok'
-      if (verEl !== null) verEl.textContent = info.version ?? info.client ?? '—'
+      if (verEl !== null) verEl.textContent = `${info.client} ${info.version}`
     } else {
       connEl.textContent = '● 已连接（异常）'
       connEl.className = 'settings-value conn-err'
@@ -214,44 +215,40 @@ async function refreshServerStatus(): Promise<void> {
 
 // ── Claude Code 路径配置区块 ─────────────────────────────────────────────────
 
-interface ClaudePathBridge {
-  claudeGetPath?: () => Promise<string | null>
-  claudeSetPath?: (p: string) => Promise<{ ok: boolean; error?: string }>
-  claudeBrowse?: () => Promise<{ canceled: boolean; path?: string }>
-}
-
-function claudeBridge(): ClaudePathBridge | undefined {
-  return (window as unknown as { sesward?: ClaudePathBridge }).sesward
-}
-
 /** 刷新 Claude 路径显示（打开设置面板 / 手动重新检测时调用） */
 export async function refreshClaudeStatus(): Promise<void> {
   const pathEl = document.getElementById('settings-claude-path')
   const hintEl = document.getElementById('settings-claude-hint')
   if (pathEl === null) return
-  const bridge = claudeBridge()
-  const p = await bridge?.claudeGetPath?.().catch(() => null) ?? null
-  if (p !== null && p !== undefined && p !== '') {
-    pathEl.textContent = p
-    pathEl.title = p
-    pathEl.className = 'settings-value conn-ok'
-    if (hintEl !== null) hintEl.style.display = 'none'
-  } else {
-    pathEl.textContent = '未找到 Claude Code'
+  try {
+    const p = await invoke<string | null>('claude_get_path')
+    if (p !== null && p !== '') {
+      pathEl.textContent = p
+      pathEl.title = p
+      pathEl.className = 'settings-value conn-ok'
+      if (hintEl !== null) hintEl.style.display = 'none'
+    } else {
+      pathEl.textContent = '未找到 Claude Code'
+      pathEl.className = 'settings-value conn-err'
+      if (hintEl !== null) hintEl.style.display = 'block'
+    }
+  } catch {
+    pathEl.textContent = '检测失败'
     pathEl.className = 'settings-value conn-err'
     if (hintEl !== null) hintEl.style.display = 'block'
   }
 }
 
-function initClaudePathSection(): void {
+function initClaudePathSection(promptDialog: (label: string, current: string) => Promise<string | null>): void {
   const browseBtn = document.getElementById('settings-claude-browse')
   const reprobeBtn = document.getElementById('settings-claude-reprobe')
 
   browseBtn?.addEventListener('click', () => {
-    const bridge = claudeBridge()
-    void bridge?.claudeBrowse?.().then((res) => {
-      if (res.canceled || res.path === undefined) return
-      void bridge.claudeSetPath?.(res.path).then((r) => {
+    void promptDialog('手动指定 claude 可执行文件路径：', '').then((input) => {
+      if (input === null) return
+      const p = input.trim()
+      if (p === '') return
+      void invoke<{ ok: boolean; error?: string }>('claude_set_path', { path: p }).then((r) => {
         if (r.ok) { void refreshClaudeStatus() }
         else {
           const pathEl = document.getElementById('settings-claude-path')
@@ -260,8 +257,14 @@ function initClaudePathSection(): void {
             pathEl.className = 'settings-value conn-err'
           }
         }
+      }).catch((e: unknown) => {
+        const pathEl = document.getElementById('settings-claude-path')
+        if (pathEl !== null) {
+          pathEl.textContent = `✗ ${String(e)}`
+          pathEl.className = 'settings-value conn-err'
+        }
       })
-    }).catch(() => { /* bridge unavailable */ })
+    })
   })
 
   reprobeBtn?.addEventListener('click', () => { void refreshClaudeStatus() })
@@ -272,6 +275,8 @@ export interface SettingsCallbacks {
   onFilterUserOnlyChange: (val: boolean) => void
   loadSessions: () => void
   renderSessions: () => void
+  /** 弹出文本输入框（手动指定 claude 路径用） */
+  promptDialog: (label: string, current: string) => Promise<string | null>
 }
 
 export function initSettingsPanel(cb: SettingsCallbacks): void {
@@ -333,5 +338,5 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
     if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); openSettings() }
   })
   document.getElementById('status-conn')?.addEventListener('click', () => { openSettings() })
-  initClaudePathSection()
+  initClaudePathSection(cb.promptDialog)
 }

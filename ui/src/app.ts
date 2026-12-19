@@ -140,6 +140,17 @@ function sessionTitle(s: SessionSummaryDto): string {
   return sessionDisplayTitle(s)
 }
 
+/** meta 行统一重绘（从 dataset 读各段，多个异步回调都调这个，不互相覆盖） */
+function renderMetaEl(el: HTMLElement): void {
+  const parts: string[] = []
+  if (el.dataset['start']) parts.push(el.dataset['start'])
+  if (el.dataset['mod'])   parts.push(el.dataset['mod'])
+  if (el.dataset['size'])  parts.push(el.dataset['size'])
+  if (el.dataset['count']) parts.push(el.dataset['count'])
+  if (el.dataset['token']) parts.push(el.dataset['token'])
+  el.textContent = parts.join(' · ')
+}
+
 // ── 会话列表渲染 ───────────────────────────────────────────────────────────
 
 function renderSessions(list: SessionSummaryDto[]): void {
@@ -331,7 +342,7 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
     }
   }
   headerCwd.title = s.cwd
-  // 更新会话元信息行
+  // 更新会话元信息行（统一用 dataset 存各段，避免多个异步回调相互覆盖）
   const metaEl = document.getElementById('session-header-meta')
   if (metaEl !== null) {
     const startStr = new Intl.DateTimeFormat('zh-CN', {
@@ -340,7 +351,12 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
       hour12: false, timeZone: DISPLAY_TZ,
     }).format(new Date(s.createdAt)).replace(/\//g, '-')
     const modStr = relativeTime(s.lastModified)
-    metaEl.textContent = `开始 ${startStr} · 最后活动 ${modStr} · ${fmtBytes(s.fileSize)}`
+    metaEl.dataset['start'] = `开始 ${startStr}`
+    metaEl.dataset['mod']   = `最后活动 ${modStr}`
+    metaEl.dataset['size']  = fmtBytes(s.fileSize)
+    metaEl.dataset['count'] = ''
+    metaEl.dataset['token'] = ''
+    renderMetaEl(metaEl)
     // 异步加载 token 用量（JSONL 扫描可能较慢，不阻塞 UI）
     const capturedSid = s.sessionId
     void invoke<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number }>('get_usage', { sessionId: s.sessionId }).then((u) => {
@@ -348,9 +364,9 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
       const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
       const totalIn = u.inputTokens + u.cacheReadTokens + u.cacheCreationTokens
       const hitRate = totalIn > 0 ? Math.round(u.cacheReadTokens / totalIn * 100) : 0
-      const tokenStr = `↑${fmt(u.inputTokens)} ↓${fmt(u.outputTokens)}` +
-        (hitRate > 0 ? ` · 缓存命中 ${hitRate}%` : '')
-      metaEl.textContent = `开始 ${startStr} · 最后活动 ${modStr} · ${fmtBytes(s.fileSize)} · ${tokenStr}`
+      metaEl.dataset['token'] = `↑${fmt(u.inputTokens)} ↓${fmt(u.outputTokens)}` +
+        (hitRate > 0 ? ` 缓存${hitRate}%` : '')
+      renderMetaEl(metaEl)
     }).catch(() => { /* ignore */ })
   }
 
@@ -364,12 +380,19 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
 
   // 单次调用从 JSONL 末尾反向读取最新消息（O(N)，无多次往返）
   const rawPage = await invoke<MessagePageDto>('get_last_messages', { sessionId: s.sessionId, count: 200 })
-    .catch(() => ({ messages: [] as MessagePageDto['messages'], cursor: null, hasMore: false }))
-  const page = rawPage
+    .catch((): MessagePageDto => ({ messages: [], cursor: null, hasMore: false }))
+  const page: MessagePageDto = rawPage
 
   // 会话可能已被切换：丢弃过期结果
   if (s.sessionId !== selectedId) return
   initFromTailPage(st, page)
+
+  // 更新 meta 行的总消息数（由 get_last_messages 的 totalCount 触发）
+  if (metaEl !== null && page.totalCount !== undefined) {
+    metaEl.dataset['count'] = `${String(page.totalCount)} 条`
+    renderMetaEl(metaEl)
+  }
+
   const currentMessages = st.messages
 
   // 一次性渲染 + 滚到底部
@@ -1304,5 +1327,6 @@ initSettingsPanel({
   onFilterUserOnlyChange: (val) => { filterUserOnly = val },
   loadSessions: () => { void loadSessions() },
   renderSessions: () => { renderSessions(lastSessions) },
+  promptDialog: (label, current) => showInputDialog(label, current),
 })
 setViewMode(appSettings.viewMode)

@@ -35,6 +35,8 @@ pub fn run() {
             commands::open_path,
             commands::resume_command,
             commands::open_in_terminal,
+            commands::claude_get_path,
+            commands::claude_set_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running clio");

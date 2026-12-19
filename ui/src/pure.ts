@@ -20,7 +20,7 @@ export function relativeTime(ms: number): string {
 
 export function formatMsgTimeShort(ms: number, tz: string): string {
   return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit', minute: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
     hour12: false, timeZone: tz,
   }).format(new Date(ms))
 }

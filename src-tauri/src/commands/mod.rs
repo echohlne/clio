@@ -183,6 +183,74 @@ pub async fn fork_session(
     Ok(serde_json::json!({ "sessionId": new_id }))
 }
 
+// ── Claude Code 可执行文件探测 ────────────────────────────────────────────────
+
+/// 用户手动指定路径的持久化文件（app_data_dir/claude_path.txt）
+fn claude_path_file(storage: &Arc<dyn Storage>) -> std::path::PathBuf {
+    storage.app_data_dir("clio").join("claude_path.txt")
+}
+
+/// 探测本机 claude 可执行文件：优先用户手动指定，其次 PATH/常见安装位置
+#[tauri::command]
+pub fn claude_get_path(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    // 1. 用户手动指定的路径
+    let stored = claude_path_file(&state.storage);
+    if stored.exists() {
+        if let Ok(p) = std::fs::read_to_string(&stored) {
+            let p = p.trim().to_string();
+            if !p.is_empty() && std::path::Path::new(&p).exists() {
+                return Ok(Some(p));
+            }
+        }
+    }
+
+    // 2. PATH 上的 claude（Windows: where；Unix: which）
+    let finder = if cfg!(windows) { "where" } else { "which" };
+    if let Ok(out) = std::process::Command::new(finder).arg("claude").output() {
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout);
+            if let Some(first) = s.lines().map(str::trim).find(|l| !l.is_empty()) {
+                return Ok(Some(first.to_string()));
+            }
+        }
+    }
+
+    // 3. 常见安装位置（npm 全局 / volta / fnm / native installer）
+    let home = state.storage.home_dir();
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(appdata) = std::env::var("APPDATA").ok() {
+        candidates.push(std::path::PathBuf::from(&appdata).join("npm").join("claude.cmd"));
+    }
+    if let Some(local) = std::env::var("LOCALAPPDATA").ok() {
+        candidates.push(std::path::PathBuf::from(&local).join("volta").join("bin").join("claude.exe"));
+        candidates.push(std::path::PathBuf::from(&local).join("Programs").join("claude").join("claude.exe"));
+    }
+    candidates.push(home.join(".volta").join("bin").join("claude.exe"));
+    candidates.push(home.join(".local").join("bin").join("claude"));
+    candidates.push(home.join(".claude").join("local").join("claude.exe"));
+    for c in candidates {
+        if c.exists() {
+            return Ok(Some(c.display().to_string()));
+        }
+    }
+    Ok(None)
+}
+
+/// 保存/清除用户手动指定的 claude 路径（空字符串 = 清除，恢复自动探测）
+#[tauri::command]
+pub fn claude_set_path(state: State<'_, AppState>, path: String) -> Result<serde_json::Value, String> {
+    let p = path.trim().to_string();
+    if !p.is_empty() && !std::path::Path::new(&p).exists() {
+        return Err(format!("文件不存在: {}", p));
+    }
+    let file = claude_path_file(&state.storage);
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&file, &p).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
 // ── Shell ─────────────────────────────────────────────────────────────────────
 
 #[tauri::command]

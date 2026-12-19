@@ -46,6 +46,8 @@ pub struct Session {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
+    /// 前端用 uuid 字段做去重/锚点，alias 对齐
+    #[serde(rename = "uuid", alias = "id")]
     pub id: String,
     #[serde(rename = "sessionId")]
     pub session_id: String,

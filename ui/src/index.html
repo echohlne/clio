@@ -1237,6 +1237,32 @@
     .msg.assistant .msg-role { color: var(--asst-hdr); }
     .msg.user .msg-ts, .msg.assistant .msg-ts { color: inherit; }
 
+    /* ── 消息折叠 ── */
+    .msg-header { cursor: pointer; }
+    .msg-collapse-btn {
+      margin-left: auto;
+      background: transparent;
+      border: none;
+      color: var(--text-sub);
+      font-size: 0.85rem;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 4px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 0.12s, color 0.12s, background 0.12s;
+    }
+    .msg:hover .msg-collapse-btn { opacity: 0.75; }
+    .msg-collapse-btn:hover { opacity: 1 !important; background: var(--bg-hover); color: var(--text); }
+    .msg-collapsed .msg-content { display: none; }
+    .msg-collapsed {
+      background: transparent !important;
+      border-color: transparent !important;
+      padding: 4px 16px;
+    }
+    .msg-collapsed .msg-avatar { opacity: 0.4; }
+    .msg-collapsed .msg-ts { opacity: 0.8; }
+
     /* ── 空状态文案加大、居中更自然 ── */
     .empty-state .hint {
       font-size: calc(var(--base-font-size, 13px) + 0.5px);

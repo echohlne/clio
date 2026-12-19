@@ -331,12 +331,18 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   }
   const div = document.createElement('div')
   div.className = `msg ${msgColor(m.type)}`
+
+  // ── 头像 ──
   const avatar = document.createElement('div')
   avatar.className = 'msg-avatar'
   avatar.textContent = m.type === 'user' ? 'U' : m.type === 'assistant' ? 'AI' : '·'
   div.appendChild(avatar)
+
+  // ── 主体区（header + 可折叠内容）──
   const bodyWrap = document.createElement('div')
   bodyWrap.className = 'msg-body-wrap'
+
+  // header 行：角色 + 时间 + 折叠按钮
   const header = document.createElement('div')
   header.className = 'msg-header'
   const roleLabel = m.type === 'user' ? '用户' : m.type === 'assistant' ? '助手' : '系统'
@@ -344,15 +350,38 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   roleSpan.className = 'msg-role'
   roleSpan.textContent = roleLabel
   header.appendChild(roleSpan)
-  const timeLabel = m.timestamp > 0 ? formatMsgTimeShort(m.timestamp) : ''
-  if (timeLabel) {
+
+  if (m.timestamp > 0) {
     const tsSpan = document.createElement('span')
     tsSpan.className = 'msg-ts'
-    tsSpan.textContent = timeLabel
+    tsSpan.textContent = formatMsgTimeShort(m.timestamp)
     header.appendChild(tsSpan)
   }
+
+  // 折叠按钮（右侧）
+  const collapseBtn = document.createElement('button')
+  collapseBtn.className = 'msg-collapse-btn'
+  collapseBtn.type = 'button'
+  collapseBtn.title = '折叠/展开消息 (单击)'
+  collapseBtn.textContent = '▾'
+  header.appendChild(collapseBtn)
+
   bodyWrap.appendChild(header)
-  renderBodyWithMode(bodyWrap, m.content, _viewMode)
+
+  // 可折叠内容区
+  const contentDiv = document.createElement('div')
+  contentDiv.className = 'msg-content'
+  renderBodyWithMode(contentDiv, m.content, _viewMode)
+  bodyWrap.appendChild(contentDiv)
+
+  // 折叠交互
+  collapseBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const collapsed = div.classList.toggle('msg-collapsed')
+    collapseBtn.textContent = collapsed ? '▸' : '▾'
+    collapseBtn.title = collapsed ? '展开消息' : '折叠消息'
+  })
+
   div.appendChild(bodyWrap)
   return div
 }
