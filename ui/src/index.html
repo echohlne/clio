@@ -15,53 +15,53 @@
                    "Microsoft YaHei UI", "Microsoft YaHei", monospace,
                    "Segoe UI Emoji", "Apple Color Emoji";
 
-      /* ── 深色主题（GitHub Dark 系 · 暖调墨绿，参考 GitHub/Obsidian）── */
-      --bg:        #0d1117;
-      --bg-alt:    #161b22;
-      --bg-input:  #1c2128;
-      --bg-hover:  #21262d;
-      --bg-select: #1a2d1a;
-      --bg-code:   #090d12;
-      --bg-msg-user:  #122012;
-      --bg-msg-asst:  #161b22;
-      --border:    #21262d;
-      --border-mid:#30363d;
-      --border-sub:#3d444d;
-      --text:      #e6edf3;
-      --text-dim:  #7d8590;
-      --text-sub:  #6e7681;
-      --text-muted:#adbac7;
-      --accent:    #3fb950;
+      /* ── 深色主题（蓝紫 · VS Code Dark+ 系）── */
+      --bg:        #0f0f14;
+      --bg-alt:    #17171e;
+      --bg-input:  #1e1e27;
+      --bg-hover:  #232331;
+      --bg-select: #1d2036;
+      --bg-code:   #0b0b10;
+      --bg-msg-user:  #171a2e;
+      --bg-msg-asst:  #17171e;
+      --border:    #232329;
+      --border-mid:#33333e;
+      --border-sub:#42424d;
+      --text:      #e2e2f0;
+      --text-dim:  #9296a6;
+      --text-sub:  #7d8194;
+      --text-muted:#c3c6d4;
+      --accent:    #6366f1;
       --sel:       #4493f8;
-      --accent-on: #0d1117;
-      --green:     #3fb950;
-      --red:       #f85149;
+      --accent-on: #0f0f14;
+      --green:     #4ade80;
+      --red:       #f87171;
       --orange:    #d29922;
       --yellow:    #e3b341;
       --purple:    #bc8cff;
-      --user-hdr:  #58a6ff;
-      --asst-hdr:  #3fb950;
+      --user-hdr:  #4493f8;
+      --asst-hdr:  #6366f1;
       color-scheme: dark;
     }
 
-    /* ── 浅色主题（纸感中性灰白 + 单一蓝强调）── */
+    /* ── 浅色主题（纸感中性灰白 + 靛蓝强调）── */
     [data-theme="light"] {
-      --bg:        #f6f8fa;
+      --bg:        #f6f6f9;
       --bg-alt:    #ffffff;
       --bg-input:  #ffffff;
-      --bg-hover:  #f3f4f6;
-      --bg-select: #dafbe1;
-      --bg-code:   #f6f8fa;
-      --bg-msg-user:  #dafbe1;
+      --bg-hover:  #eef0f5;
+      --bg-select: #e0e7ff;
+      --bg-code:   #f6f6f9;
+      --bg-msg-user:  #e4edff;
       --bg-msg-asst:  #ffffff;
-      --border:    #d0d7de;
-      --border-mid:#afb8c1;
+      --border:    #d8dae2;
+      --border-mid:#b4b8c6;
       --border-sub:#8c959f;
-      --text:      #1f2328;
+      --text:      #1e2230;
       --text-dim:  #636c76;
       --text-sub:  #6e7781;
       --text-muted:#424a53;
-      --accent:    #1a7f37;
+      --accent:    #4f46e5;
       --sel:       #0969da;
       --accent-on: #ffffff;
       --green:     #1a7f37;
@@ -70,7 +70,7 @@
       --yellow:    #7d4e00;
       --purple:    #8250df;
       --user-hdr:  #0969da;
-      --asst-hdr:  #1a7f37;
+      --asst-hdr:  #4f46e5;
       color-scheme: light;
     }
 
@@ -91,44 +91,71 @@
       text-rendering: optimizeLegibility;
     }
 
-    /* ── 顶栏 ── */
+    /* ── 顶栏：精简为纯工具栏（搜索移入侧栏）── */
     #toolbar {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 0 14px;
-      height: 44px;
+      gap: 4px;
+      padding: 0 10px;
+      height: 36px;
       background: var(--bg-alt);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
-    .search-wrap { flex: 1; position: relative; display: flex; align-items: center; }
-    .search-wrap #search-input {
+    /* 顶栏左侧 app 名称 */
+    #toolbar-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      color: var(--accent);
+      margin-right: 4px;
+      flex-shrink: 0;
+    }
+    .toolbar-spacer { flex: 1; }
+    /* 侧栏内搜索框样式 */
+    #sidebar-search {
+      padding: 7px 8px 6px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    #sidebar-search #search-input {
       width: 100%;
-      height: 28px;
+      height: 26px;
       background: var(--bg-input);
-      border: 1px solid transparent;
-      border-radius: 8px;
+      border: 1px solid var(--border-mid);
+      border-radius: 6px;
       color: var(--text);
-      padding: 5px 10px;
-      padding-right: 28px;
-      font-size: 0.96rem;
+      padding: 4px 28px 4px 28px;
+      font-size: 0.88rem;
       outline: none;
       transition: border-color 0.15s, box-shadow 0.15s;
       box-sizing: border-box;
+      font-family: var(--font-sans);
     }
-    #search-input:focus {
+    #sidebar-search #search-input:focus {
       border-color: var(--accent);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
     }
-    #search-input::placeholder { color: var(--text-dim); }
+    #sidebar-search #search-input::placeholder { color: var(--text-sub); }
+    /* 搜索图标 (左侧) */
+    #sidebar-search-icon {
+      position: absolute;
+      left: 16px;
+      pointer-events: none;
+      color: var(--text-sub);
+      display: flex;
+    }
     .search-clear-btn {
-      position: absolute; right: 6px;
+      position: absolute; right: 14px;
       background: none; border: none;
       color: var(--text-dim); cursor: pointer;
-      font-size: calc(var(--base-font-size, 13px) + 1px); line-height: 1;
-      padding: 2px 4px; border-radius: 3px;
+      line-height: 1;
+      padding: 2px 3px; border-radius: 3px;
       transition: color 0.1s;
+      display: flex; align-items: center;
     }
     .search-clear-btn:hover { color: var(--text); }
 
@@ -1748,28 +1775,32 @@
 </head>
 <body>
 
-  <!-- 顶栏 -->
+  <!-- 顶栏：app 名 + 操作按钮，搜索已移至侧栏 -->
   <div id="toolbar">
-    <div class="search-wrap">
-      <input id="search-input" type="text" placeholder="搜索会话名称、目录…" />
-      <button id="search-clear" class="search-clear-btn" title="清除搜索" style="display:none">
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      </button>
-    </div>
+    <span id="toolbar-title">clio</span>
+    <div class="toolbar-spacer"></div>
     <button id="refresh-btn" class="toolbar-btn toolbar-btn-icon" title="刷新会话列表 (F5)">
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13.5 2.5A6.5 6.5 0 1 0 14.5 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M11 2.5h2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M13.5 2.5A6.5 6.5 0 1 0 14.5 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M11 2.5h2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <div class="toolbar-sep"></div>
     <button id="global-search-btn" class="toolbar-btn" title="全局搜索消息内容 (Ctrl+Shift+F)">
-      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      搜索
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      全局搜索
     </button>
-    <button id="task-panel-btn" class="toolbar-btn" title="活跃会话：近 60 秒内有修改的会话 (Ctrl+Shift+T)">
-      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5v3.5l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <button id="task-panel-btn" class="toolbar-btn" title="活跃会话 (Ctrl+Shift+T)">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5v3.5l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       活跃<span id="task-badge" style="display:none">0</span>
     </button>
+    <div class="toolbar-sep"></div>
     <button id="settings-btn" class="toolbar-btn toolbar-btn-icon" title="设置 (Ctrl+,)">
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M2.93 2.93l1.41 1.41M11.66 11.66l1.41 1.41M2.93 13.07l1.41-1.41M11.66 4.34l1.41-1.41" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <!-- 滑杆/调节 icon，更符合"设置"语义 -->
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+        <line x1="2" y1="4" x2="14" y2="4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="2" y1="8" x2="14" y2="8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="2" y1="12" x2="14" y2="12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="5" cy="4" r="1.5" fill="var(--bg-alt)" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="10" cy="8" r="1.5" fill="var(--bg-alt)" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="6" cy="12" r="1.5" fill="var(--bg-alt)" stroke="currentColor" stroke-width="1.5"/>
+      </svg>
     </button>
   </div>
 
@@ -1780,6 +1811,16 @@
       <div id="sidebar-header">
         <span class="sidebar-label">会话</span>
         <span id="session-count">…</span>
+      </div>
+      <!-- 搜索框移至侧栏，紧贴 header 下方 -->
+      <div id="sidebar-search">
+        <span id="sidebar-search-icon">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </span>
+        <input id="search-input" type="text" placeholder="搜索会话…" autocomplete="off" />
+        <button id="search-clear" class="search-clear-btn" title="清除" style="display:none">
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
       </div>
       <ul id="session-list"></ul>
     </div>
