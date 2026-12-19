@@ -707,6 +707,96 @@ document.getElementById('ctx-archive')?.addEventListener('click', () => {
   hideCtxMenu()
 })
 
+// ── 导出为 HTML ────────────────────────────────────────────────────────────
+
+function buildExportHtml(s: SessionSummaryDto, messages: { type: string; content: string; timestamp: number }[]): string {
+  const title = sessionTitle(s)
+  const rows = messages.map((m) => {
+    const role = m.type === 'user' ? '用户' : m.type === 'assistant' ? '助手' : '系统'
+    const ts = m.timestamp > 0
+      ? new Intl.DateTimeFormat('zh-CN', {
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit',
+          hour12: false,
+        }).format(new Date(m.timestamp)).replace(/\//g, '-')
+      : ''
+    const escaped = m.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    return `<div class="msg ${m.type}"><div class="hdr"><span class="role">${role}</span><span class="ts">${ts}</span></div><pre class="body">${escaped}</pre></div>`
+  }).join('\n')
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>${title.replace(/</g, '&lt;')}</title>
+<style>
+body{font-family:"Segoe UI",sans-serif;background:#1a1a24;color:#e2e2f0;margin:0;padding:24px;line-height:1.65}
+h1{font-size:1.1rem;font-weight:600;color:#9296a6;margin-bottom:16px}
+.meta{font-size:.82rem;color:#7d8194;margin-bottom:24px}
+.msg{max-width:860px;margin:0 auto 16px;padding:10px 14px;border-radius:8px;border:1px solid #2e2e3c}
+.msg.user{background:rgba(99,102,241,.08);border-left:2px solid rgba(99,102,241,.5)}
+.msg.assistant{background:#21212e;border-left:2px solid rgba(68,147,248,.4)}
+.msg.system{background:transparent;color:#7d8194;font-size:.85rem;text-align:center;border:none}
+.hdr{display:flex;gap:8px;align-items:baseline;margin-bottom:6px}
+.role{font-size:.8rem;font-weight:700;color:#6366f1}
+.msg.user .role{color:#4493f8}
+.ts{font-size:.75rem;color:#9296a6;opacity:.7}
+pre.body{margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:.95rem}
+</style>
+</head>
+<body>
+<h1>${title.replace(/</g, '&lt;')}</h1>
+<div class="meta">${s.cwd} · 导出于 ${new Date().toLocaleString('zh-CN')}</div>
+${rows}
+</body>
+</html>`
+}
+
+document.getElementById('ctx-export-html')?.addEventListener('click', async () => {
+  const target = ctxTarget
+  hideCtxMenu()
+  if (target === null) return
+  try {
+    // 拉取全量消息
+    const page = await invoke<{ messages: Array<{ type: string; content: string; timestamp: number }> }>(
+      'get_last_messages', { sessionId: target.sessionId, count: 10000 }
+    )
+    const html = buildExportHtml(target, page.messages)
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${target.sessionId.slice(0, 8)}.html`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    console.error('导出 HTML 失败', e)
+  }
+})
+
+// ── 导出为 JSONL ───────────────────────────────────────────────────────────
+
+document.getElementById('ctx-export-jsonl')?.addEventListener('click', async () => {
+  const target = ctxTarget
+  hideCtxMenu()
+  if (target === null) return
+  try {
+    const b64 = await invoke<string>('get_session_raw', { sessionId: target.sessionId })
+    // base64 → Uint8Array → Blob
+    const binary = atob(b64)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    const blob = new Blob([bytes], { type: 'application/x-ndjson' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${target.sessionId}.jsonl`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    console.error('导出 JSONL 失败', e)
+  }
+})
+
 // ── 含归档开关（已迁移至设置面板「会话 · 显示归档」，配置持久化）────────────
 
 // ── 搜索 + 一键清除 ───────────────────────────────────────────────────────

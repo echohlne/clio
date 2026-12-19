@@ -28,6 +28,7 @@ pub fn run() {
             commands::get_last_messages,
             commands::get_usage,
             commands::search_messages,
+            commands::get_session_raw,
             commands::rename_session,
             commands::tag_session,
             commands::archive_session,

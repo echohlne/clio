@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::State;
 
-use crate::core::model::{MessagePage, SearchHit, Session, TokenUsage};
+use crate::core::model::{MessagePage, Session, TokenUsage};
 use crate::core::store::{ListOpts, SessionStore};
 use crate::storage::Storage;
 
@@ -103,8 +103,25 @@ pub async fn search_messages(
     state: State<'_, AppState>,
     query: String,
     limit: Option<usize>,
-) -> Result<Vec<SearchHit>, String> {
-    state.store.search(&query, limit.unwrap_or(30)).await.map_err(|e| e.to_string())
+) -> Result<serde_json::Value, String> {
+    let hits = state.store.search(&query, limit.unwrap_or(30)).await.map_err(|e| e.to_string())?;
+    // 对齐 list_sessions 的返回形状：前端统一读 { hits }
+    Ok(serde_json::json!({ "hits": hits }))
+}
+
+/// 原始 JSONL 内容（base64 编码传输），供前端导出为 .jsonl 文件
+#[tauri::command]
+pub async fn get_session_raw(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<String, String> {
+    use base64::Engine;
+    let path = state
+        .store
+        .session_file_path(&session_id)
+        .map_err(|e| e.to_string())?;
+    let bytes = state.storage.read_file(&path).await.map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 // ── 元数据写入 ────────────────────────────────────────────────────────────────
