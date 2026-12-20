@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="640" viewBox="0 0 880 640" font-family="Segoe UI, PingFang SC, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a1a24"/><stop offset="1" stop-color="#12121c"/>
+    </linearGradient>
+    <linearGradient id="box1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b3b5c"/><stop offset="1" stop-color="#2d2d4a"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b94ff"/>
+    </marker>
+  </defs>
+
+  <rect width="880" height="640" fill="url(#bg)" rx="12"/>
+
+  <text x="440" y="44" text-anchor="middle" fill="#e2e2f0" font-size="22" font-weight="600">clio 分层架构 · Layered Architecture</text>
+
+  <!-- Layer 1 -->
+  <rect x="90" y="70" width="700" height="86" rx="10" fill="url(#box1)" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="120" y="102" fill="#c7ccff" font-size="16" font-weight="600">Layer 1 · 展示层 ui/ (TypeScript · Vite)</text>
+  <text x="120" y="126" fill="#9296a6" font-size="12.5">app.ts 入口 · session-view 分页 · message-render 渲染 · settings 弹窗 · i18n 中英文</text>
+  <text x="120" y="144" fill="#7d8194" font-size="12">只依赖统一 invoke() 接口，与数据来源工具解耦</text>
+
+  <line x1="440" y1="156" x2="440" y2="184" stroke="#8b94ff" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="470" y="176" fill="#8b94ff" font-size="11.5">invoke(command, args)</text>
+
+  <!-- Layer 2 -->
+  <rect x="90" y="186" width="700" height="86" rx="10" fill="url(#box1)" stroke="#6474f0" stroke-width="1.5"/>
+  <text x="120" y="218" fill="#c7ccff" font-size="16" font-weight="600">Layer 2 · 命令层 src-tauri/src/commands/</text>
+  <text x="120" y="242" fill="#9296a6" font-size="12.5">Tauri commands：参数校验、错误转 String、序列化 · 导出 HTML/JSONL 写入下载目录</text>
+  <text x="120" y="260" fill="#7d8194" font-size="12">不含业务逻辑，只做委派（State&lt;AppState&gt; 注入）</text>
+
+  <line x1="440" y1="272" x2="440" y2="300" stroke="#8b94ff" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Layer 3 -->
+  <rect x="90" y="302" width="700" height="86" rx="10" fill="url(#box1)" stroke="#4493f8" stroke-width="1.5"/>
+  <text x="120" y="334" fill="#c7ccff" font-size="16" font-weight="600">Layer 3 · 核心层 src-tauri/src/core/</text>
+  <text x="120" y="358" fill="#9296a6" font-size="12.5">统一模型 Session/Message/ToolCall/SearchHit/TokenUsage · SessionStore trait (async)</text>
+  <text x="120" y="376" fill="#7d8194" font-size="12">业务规则：分页游标、排序、过滤、sidecar 元数据读写</text>
+
+  <line x1="440" y1="388" x2="440" y2="416" stroke="#8b94ff" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="470" y="408" fill="#8b94ff" font-size="11.5">impl SessionStore</text>
+
+  <!-- Layer 4 -->
+  <rect x="90" y="418" width="340" height="86" rx="10" fill="url(#box1)" stroke="#4493f8" stroke-width="1.5"/>
+  <text x="120" y="450" fill="#c7ccff" font-size="16" font-weight="600">Layer 4 · 适配层 adapters/</text>
+  <text x="120" y="474" fill="#9296a6" font-size="12.5">claude.rs 读 ~/.claude/projects/*.jsonl</text>
+  <text x="120" y="492" fill="#7d8194" font-size="12">翻译 Claude 私有格式 → 统一模型 · codex.rs（预留）</text>
+
+  <!-- Layer 5 beside Layer 4 -->
+  <rect x="450" y="418" width="340" height="86" rx="10" fill="url(#box1)" stroke="#4493f8" stroke-width="1.5"/>
+  <text x="480" y="450" fill="#c7ccff" font-size="16" font-weight="600">Layer 5 · 存储层 storage/</text>
+  <text x="480" y="474" fill="#9296a6" font-size="12.5">Storage trait (async)：read/write/list/meta</text>
+  <text x="480" y="492" fill="#7d8194" font-size="12">LocalStorage 走 std::fs + dirs 跨平台 · Remote（预留）</text>
+
+  <line x1="430" y1="418" x2="430" y2="418" stroke="#8b94ff"/>
+  <path d="M440,390 L440,404 Q440,410 434,410 L265,410 Q259,410 259,416" fill="none" stroke="#8b94ff" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <path d="M440,390 L440,404 Q440,410 446,410 L615,410 Q621,410 621,416" fill="none" stroke="#8b94ff" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <!-- sidecar annotation -->
+  <rect x="90" y="530" width="700" height="58" rx="10" fill="#22222e" stroke="#38384a" stroke-width="1"/>
+  <text x="120" y="554" fill="#9296a6" font-size="12.5">Sidecar 元数据：与 JSONL 同目录的 &lt;sessionId&gt;.clio.json（自定义标题 / 标签 / 归档）</text>
+  <text x="120" y="574" fill="#7d8194" font-size="12">不污染原始会话文件 · 无数据库 · rename/tag/archive 读改写原子生效</text>
+
+  <text x="440" y="618" text-anchor="middle" fill="#5c6070" font-size="11.5">依赖方向严格单向：ui → commands → core → adapters/storage（反向依赖为零）</text>
+</svg>
