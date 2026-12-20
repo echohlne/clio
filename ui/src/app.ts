@@ -720,14 +720,14 @@ function buildExportHtml(s: SessionSummaryDto, messages: { type: string; content
           hour12: false,
         }).format(new Date(m.timestamp)).replace(/\//g, '-')
       : ''
-    const escaped = m.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const escaped = escapeHtml(m.content)
     return `<div class="msg ${m.type}"><div class="hdr"><span class="role">${role}</span><span class="ts">${ts}</span></div><pre class="body">${escaped}</pre></div>`
   }).join('\n')
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>${title.replace(/</g, '&lt;')}</title>
+<title>${escapeHtml(title)}</title>
 <style>
 body{font-family:"Segoe UI",sans-serif;background:#1a1a24;color:#e2e2f0;margin:0;padding:24px;line-height:1.65}
 h1{font-size:1.1rem;font-weight:600;color:#9296a6;margin-bottom:16px}
@@ -744,8 +744,8 @@ pre.body{margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit
 </style>
 </head>
 <body>
-<h1>${title.replace(/</g, '&lt;')}</h1>
-<div class="meta">${s.cwd} · 导出于 ${new Date().toLocaleString('zh-CN')}</div>
+<h1>${escapeHtml(title)}</h1>
+<div class="meta">${escapeHtml(s.cwd)} · 导出于 ${new Date().toLocaleString('zh-CN')}</div>
 ${rows}
 </body>
 </html>`
@@ -756,17 +756,19 @@ document.getElementById('ctx-export-html')?.addEventListener('click', async () =
   hideCtxMenu()
   if (target === null) return
   try {
-    // 拉取全量消息
-    const page = await invoke<{ messages: Array<{ type: string; content: string; timestamp: number }> }>(
-      'get_last_messages', { sessionId: target.sessionId, count: 10000 }
+    // 全量导出：count 足够大以覆盖所有消息（Rust 侧 get_last_messages 有 totalCount）
+    const page = await invoke<{ messages: Array<{ type: string; content: string; timestamp: number }>; totalCount?: number }>(
+      'get_last_messages', { sessionId: target.sessionId, count: 999999 }
     )
     const html = buildExportHtml(target, page.messages)
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${target.sessionId.slice(0, 8)}.html`
+    a.download = `clio-${target.sessionId.slice(0, 8)}.html`
+    document.body.appendChild(a)
     a.click()
+    document.body.removeChild(a)
     URL.revokeObjectURL(url)
   } catch (e) {
     console.error('导出 HTML 失败', e)
@@ -850,6 +852,20 @@ const viewTabCalltree = document.getElementById('view-tab-calltree') as HTMLButt
 const calltreeArea = document.getElementById('calltree-area') as HTMLElement | null
 // current right pane tracked implicitly via DOM classes
 
+/** usage 缓存：避免每次切调用树/选会话都触发 Rust 全文件扫描 */
+const usageCache = new Map<string, { lastModified: number; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number } }>()
+
+function fetchUsage(sid: string, lastModified: number): Promise<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number } | null> {
+  const hit = usageCache.get(sid)
+  if (hit !== undefined && hit.lastModified === lastModified) return Promise.resolve(hit.usage)
+  return invoke<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number }>(
+    'get_usage', { sessionId: sid }
+  ).then((u) => {
+    usageCache.set(sid, { lastModified, usage: u })
+    return u
+  }).catch(() => null)
+}
+
 /** 渲染调用树：Token 用量 + 系统提示 + 消息时间线（含失败轮次高亮） */
 function renderCallTree(): void {
   if (calltreeArea === null) return
@@ -862,6 +878,12 @@ function renderCallTree(): void {
   const msgs = st.messages
   const sid = selectedId
 
+  // 空会话空状态
+  if (msgs.length === 0) {
+    calltreeArea.innerHTML = '<div class="empty-state"><div class="hint">该会话暂无消息</div><div class="empty-state-sub">调用树在加载消息后可用</div></div>'
+    return
+  }
+
   // ── Token 用量分布 ──
   const tokTitle = document.createElement('div')
   tokTitle.className = 'ct-section-title'
@@ -871,10 +893,9 @@ function renderCallTree(): void {
   tokBar.className = 'ct-token-bar'
   tokBar.textContent = '加载中…'
   calltreeArea.appendChild(tokBar)
-  void invoke<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number }>(
-    'get_usage', { sessionId: sid }
-  ).then((u) => {
+  void fetchUsage(sid, st.lastModified).then((u) => {
     if (sid !== selectedId) return
+    if (u === null) { tokBar.textContent = 'Token 数据不可用'; return }
     const total = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreationTokens
     const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
     const pct = (n: number): string => total > 0 ? `${Math.round(n / total * 100)}%` : '—'
@@ -882,9 +903,6 @@ function renderCallTree(): void {
       `<span class="ct-token-item"><span class="ct-token-label">${label}</span><span class="ct-token-val">${fmt(n)}</span><span class="ct-token-pct">${pct(n)}</span></span>`
     tokBar.innerHTML = `${item('输入', u.inputTokens)}·${item('输出', u.outputTokens)}·${item('缓存读', u.cacheReadTokens)}·${item('缓存写', u.cacheCreationTokens)}` +
       `<span class="ct-token-item" style="margin-left:auto"><span class="ct-token-label">总计</span><span class="ct-token-val">${fmt(total)}</span></span>`
-  }).catch(() => {
-    if (sid !== selectedId) return
-    tokBar.textContent = 'Token 数据不可用'
   })
 
   // ── 系统提示（上下文注入）──
@@ -975,6 +993,23 @@ function switchRightPane(pane: 'messages' | 'calltree'): void {
 
 viewTabMessages?.addEventListener('click', () => { switchRightPane('messages') })
 viewTabCalltree?.addEventListener('click', () => { switchRightPane('calltree') })
+
+// Ctrl+Shift+Left/Right 切换标签页
+document.addEventListener('keydown', (e) => {
+  if (matchHotkey('tab_prev', e)) {
+    e.preventDefault()
+    if (activeTabId === null || openTabs.length <= 1) return
+    const idx = openTabs.findIndex((t) => t.sessionId === activeTabId)
+    const prev = openTabs[idx - 1]
+    if (prev !== undefined) void switchToTab(prev.sessionId)
+  } else if (matchHotkey('tab_next', e)) {
+    e.preventDefault()
+    if (activeTabId === null || openTabs.length <= 1) return
+    const idx = openTabs.findIndex((t) => t.sessionId === activeTabId)
+    const next = openTabs[idx + 1]
+    if (next !== undefined) void switchToTab(next.sessionId)
+  }
+})
 
 // ── 选中会话时维护标签页 / 搜索栏 ──────────────────────────────────────────
 

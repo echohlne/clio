@@ -326,11 +326,12 @@ impl SessionStore for ClaudeAdapter {
         let q = query.to_lowercase();
         let mut hits = Vec::new();
 
-        'outer: for dir_res in std::fs::read_dir(&root)? {
-            let dir = dir_res?.path();
+        'outer: for dir_res in std::fs::read_dir(&root).into_iter().flatten() {
+            let dir = match dir_res { Ok(d) => d.path(), Err(_) => continue };
             if !dir.is_dir() { continue; }
-            for file_res in std::fs::read_dir(&dir)? {
-                let path = file_res?.path();
+            // 目录级读取失败（权限等）降级为跳过，不让全局搜索整体失败
+            for file_res in std::fs::read_dir(&dir).into_iter().flatten() {
+                let path = match file_res { Ok(f) => f.path(), Err(_) => continue };
                 if path.extension().and_then(|e| e.to_str()) != Some("jsonl") { continue; }
                 let native_id = path.file_stem()
                     .and_then(|s| s.to_str()).unwrap_or("").to_string();

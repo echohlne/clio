@@ -147,18 +147,24 @@ export const DEFAULT_HOTKEYS: HotkeyDef[] = [
   { id: 'close_tab',       label: '关闭标签',     defaultKey: 'Ctrl+W'           },
   { id: 'refresh',         label: '刷新会话列表', defaultKey: 'F5'               },
   { id: 'settings',        label: '打开外观设置', defaultKey: 'Ctrl+,'           },
-  { id: 'tab_prev',        label: '上一个标签',   defaultKey: 'Ctrl+Shift+Left'  },
-  { id: 'tab_next',        label: '下一个标签',   defaultKey: 'Ctrl+Shift+Right' },
+  { id: 'tab_prev',        label: '上一个标签',   defaultKey: 'Ctrl+Shift+ArrowLeft'  },
+  { id: 'tab_next',        label: '下一个标签',   defaultKey: 'Ctrl+Shift+ArrowRight' },
 ]
 
+// binds 缓存：避免每次 keydown 都读 localStorage + JSON.parse
+let _bindsCache: Record<string, string> | null = null
+
 function loadHotkeyBinds(): Record<string, string> {
+  if (_bindsCache !== null) return _bindsCache
   try {
     const raw = localStorage.getItem('clio-hotkeys')
-    return raw !== null ? (JSON.parse(raw) as Record<string, string>) : {}
-  } catch { return {} }
+    _bindsCache = raw !== null ? (JSON.parse(raw) as Record<string, string>) : {}
+  } catch { _bindsCache = {} }
+  return _bindsCache
 }
 
 function saveHotkeyBinds(binds: Record<string, string>): void {
+  _bindsCache = binds
   localStorage.setItem('clio-hotkeys', JSON.stringify(binds))
 }
 
@@ -176,13 +182,18 @@ function keyMatchesBind(e: KeyboardEvent, bind: string): boolean {
   const needShift = parts.includes('Shift')
   const needAlt   = parts.includes('Alt')
   const ctrl = e.ctrlKey || e.metaKey
+  // Normalize arrow key variants: "Left" → "ArrowLeft", "ArrowLeft" → "ArrowLeft"
+  const normalizeKey = (k: string): string =>
+    ['Left', 'Right', 'Up', 'Down'].includes(k) ? `Arrow${k}` : k
+  const targetKey = normalizeKey(key)
+  const eventKey  = normalizeKey(e.key)
   return ctrl === needCtrl &&
     e.shiftKey === needShift &&
     e.altKey === needAlt &&
-    (e.key === key ||
-     e.key.toLowerCase() === key.toLowerCase() ||
-     e.code === `Key${key.toUpperCase()}` ||
-     e.code === key)
+    (eventKey === targetKey ||
+     eventKey.toLowerCase() === targetKey.toLowerCase() ||
+     e.code === `Key${targetKey.toUpperCase()}` ||
+     e.code === targetKey)
 }
 
 export function matchHotkey(id: string, e: KeyboardEvent): boolean {
@@ -472,6 +483,20 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
   document.getElementById('sb-btn-hotkeys')?.addEventListener('click', (e) => {
     e.stopPropagation()
     togglePopover('sb-btn-hotkeys', 'sp-hotkeys', () => { initHotkeysPanel() })
+  })
+
+  // popover Esc 关闭
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAllPopovers()
+  })
+
+  // popover resize 重定位
+  window.addEventListener('resize', () => {
+    for (const p of Array.from(document.querySelectorAll<HTMLElement>('.settings-popover.open'))) {
+      const btnId = p.id.replace(/^sp-/, 'sb-btn-')
+      const btn = document.getElementById(btnId)
+      if (btn !== null) positionPopover(btn, p)
+    }
   })
 
   // 点击外部关闭弹窗
