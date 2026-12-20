@@ -73,6 +73,13 @@ struct RawEntry {
     git_branch: Option<String>,
     #[serde(rename = "promptSource", alias = "prompt_source")]
     prompt_source: Option<String>,
+    /// origin.kind: "human" = 人在终端发起；缺失/其他 = SDK/子代理/API
+    origin: Option<RawOrigin>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOrigin {
+    kind: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -470,13 +477,16 @@ impl ClaudeAdapter {
                     }
                 }
             }
-            // promptSource 标记（人类在终端发起）
+            // 人类发起判定：promptSource == "typed"（终端输入）或 origin.kind == "human"。
+            // SDK/子代理/API 会话没有这两个标记 —— 首条 user 文本不再作为兜底信号，
+            // 因为子代理会话同样含 user 角色文本，兜底会把所有会话都判成人类发起。
             if let Some(ps) = &entry.prompt_source {
-                if ps == "user" { is_human_initiated = true; }
+                if ps == "typed" || ps == "user" { is_human_initiated = true; }
+            }
+            if entry.origin.as_ref().and_then(|o| o.kind.as_deref()) == Some("human") {
+                is_human_initiated = true;
             }
         }
-        // 兜底：首条真实用户输入也算人类发起
-        if first_prompt.is_some() { is_human_initiated = true; }
 
         // cwd 缺失时从父目录名推导（目录名是 cwd 的编码形式）
         if cwd.is_empty() {
