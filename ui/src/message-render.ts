@@ -314,6 +314,7 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   if (cls.kind === 'SysInjected') {
     const div = document.createElement('div')
     div.className = 'msg system injected'
+    div.dataset['uuid'] = m.uuid
     const details = document.createElement('details')
     const summary = document.createElement('summary')
     summary.className = 'injected-summary'
@@ -332,6 +333,7 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   }
   const div = document.createElement('div')
   div.className = `msg ${msgColor(m.type)}`
+  div.dataset['uuid'] = m.uuid
 
   // ── 头像 ──
   const avatar = document.createElement('div')

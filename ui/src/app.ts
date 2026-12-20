@@ -2,7 +2,7 @@
 // 通过 @tauri-apps/api/core invoke 与 Rust 后端通信
 
 import {
-  relativeTime, escapeHtml, cwdShort, sessionDisplayTitle, classifyMessage,
+  relativeTime, escapeHtml, cwdShort, sessionDisplayTitle,
 } from './pure.ts'
 import {
   getViewState, setActiveSessionId,
@@ -21,6 +21,7 @@ import {
 } from './message-render.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { t, applyI18n } from './i18n.ts'
+import { createCallTree } from './call-tree.ts'
 
 
 interface SessionSummaryDto {
@@ -448,9 +449,9 @@ function decodeCursorOffset(cursor: string | null): number {
 /** 当前加载的第一条消息的 offset（用于"加载更早"）— 现由 SessionViewState.headOffset 管理 */
 // (removed: currentPageOffset, tailLastUuid — now in session-view.ts)
 
-async function loadMessages(sessionId: string, cursor: string | null, append: boolean): Promise<void> {
+async function loadMessages(sessionId: string, cursor: string | null, append: boolean, pageSize = 50): Promise<void> {
   try {
-    const page = await invoke<MessagePageDto>('get_messages', { sessionId, cursor, pageSize: 50 })
+    const page = await invoke<MessagePageDto>('get_messages', { sessionId, cursor, pageSize })
     const st = getViewState(sessionId)
 
     if (!append) {
@@ -854,380 +855,58 @@ const viewTabCalltree = document.getElementById('view-tab-calltree') as HTMLButt
 const calltreeArea = document.getElementById('calltree-area') as HTMLElement | null
 // current right pane tracked implicitly via DOM classes
 
-/** usage 缓存：避免每次切调用树/选会话都触发 Rust 全文件扫描 */
-const usageCache = new Map<string, { lastModified: number; usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number } }>()
+// ── 调用树（独立模块 ui/src/call-tree.ts）──────────────────────────────────
 
-function fetchUsage(sid: string, lastModified: number): Promise<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number } | null> {
-  const hit = usageCache.get(sid)
-  if (hit !== undefined && hit.lastModified === lastModified) return Promise.resolve(hit.usage)
-  return invoke<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number }>(
-    'get_usage', { sessionId: sid }
-  ).then((u) => {
-    usageCache.set(sid, { lastModified, usage: u })
-    return u
-  }).catch(() => null)
-}
+/** 跳转定位时向前翻页的页大小（比常规 50 大，减少整份 JSONL 的重复解析）*/
+const JUMP_PAGE_SIZE = 200
 
-/** 渲染调用树：真正的时间轴树形视图 */
-function renderCallTree(): void {
-  if (calltreeArea === null) return
-  calltreeArea.innerHTML = ''
-  if (selectedId === null) {
-    calltreeArea.innerHTML = `<div class="msg-loading">${t('calltree_no_session')}</div>`
-    return
-  }
-  const st = vs()
-  const msgs = st.messages
+const callTree = calltreeArea === null
+  ? null
+  : createCallTree(calltreeArea, {
+      getSessionId: () => selectedId,
+      getLastModified: (sid: string) =>
+        lastSessions.find((s) => s.sessionId === sid)?.lastModified ?? getViewState(sid).lastModified,
+      jumpToMessage: (uuid: string) => { void jumpToMessage(uuid) },
+    })
+
+/** 跳回消息视图并定位到指定消息（目标不在窗口时先向前翻页）*/
+async function jumpToMessage(uuid: string): Promise<void> {
+  if (selectedId === null) return
   const sid = selectedId
-
-  if (msgs.length === 0) {
-    calltreeArea.innerHTML = `<div class="empty-state"><div class="hint">${t('calltree_empty')}</div><div class="empty-state-sub">${t('calltree_empty_sub')}</div></div>`
+  switchRightPane('messages')
+  const st = vs()
+  let guard = 0
+  while (!st.messages.some((m) => m.uuid === uuid) && st.hasOlder && guard < 200) {
+    const off = nextOlderOffset(st, JUMP_PAGE_SIZE)
+    if (off === null) break
+    guard++
+    await loadMessages(sid, btoa(JSON.stringify({ offset: off })), true, JUMP_PAGE_SIZE)
+    if (selectedId !== sid) return
+  }
+  const idx = st.messages.findIndex((m) => m.uuid === uuid)
+  if (idx === -1) {
+    showToast(t('calltree_jump_not_found'))
     return
   }
-
-  // ── 索引 ──
-  const resultByToolId = new Map<string, { isError: boolean; summary: string }>()
-  for (const m of msgs) {
-    if (m.type === 'user' && m.toolResults) {
-      for (const r of m.toolResults) resultByToolId.set(r.toolUseId, { isError: r.isError, summary: r.summary })
+  // 目标消息在简洁模式下可能不渲染（纯工具结果 / 非显著工具调用），就近取一条已渲染的
+  let target: HTMLElement | null = null
+  for (let d = 0; d < st.messages.length && target === null; d++) {
+    for (const i of [idx + d, idx - d]) {
+      if (i < 0 || i >= st.messages.length) continue
+      const found = msgArea.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(st.messages[i]!.uuid)}"]`)
+      if (found !== null) { target = found; break }
     }
   }
-  const sidechainMsgs = msgs.filter((m) => m.sidechain === true)
-  const sidechainByParentTool = new Map<string, (typeof msgs[0])[]>()
-  for (const m of sidechainMsgs) {
-    const key = m.parentToolUseId ?? m.parentUuid ?? ''
-    if (!sidechainByParentTool.has(key)) sidechainByParentTool.set(key, [])
-    sidechainByParentTool.get(key)!.push(m)
+  if (target === null) {
+    showToast(t('calltree_jump_not_found'))
+    return
   }
-
-  // ── 格式化工具函数 ──
-  const fmtTs = (ms: number): string => {
-    if (ms <= 0) return ''
-    return new Intl.DateTimeFormat('zh-CN', {
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    }).format(new Date(ms))
-  }
-  const fmtDate = (ms: number): string => {
-    if (ms <= 0) return ''
-    return new Intl.DateTimeFormat('zh-CN', {
-      year: 'numeric', month: '2-digit', day: '2-digit',
-    }).format(new Date(ms)).replace(/\//g, '-')
-  }
-  const fmtDurMs = (ms: number): string => {
-    if (ms <= 0) return ''
-    const s = ms / 1000
-    return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`
-  }
-  const fmtTok = (m: typeof msgs[0]): string => {
-    const extra = (m as unknown as Record<string, unknown>)['extra'] as Record<string, unknown> | undefined
-    const u = extra?.['tokenUsage'] as { inputTokens?: number; outputTokens?: number } | undefined
-    if (!u || ((u.inputTokens ?? 0) + (u.outputTokens ?? 0) === 0)) return ''
-    const f = (n: number | undefined): string => n && n > 0 ? (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)) : '0'
-    return `↑${f(u.inputTokens)} ↓${f(u.outputTokens)}`
-  }
-  const stripTools = (s: string): string =>
-    s.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim()
-
-  const toolIcon = (name: string): string => {
-    const n = name.toLowerCase()
-    if (n.includes('bash') || n.includes('shell') || n.includes('cmd')) return '⌨'
-    if (n.includes('write')) return '✍'
-    if (n.includes('read') || n.includes('file')) return '📄'
-    if (n.includes('edit') || n.includes('patch')) return '✏'
-    if (n.includes('search') || n.includes('grep') || n.includes('glob')) return '🔍'
-    if (n.includes('web') || n.includes('fetch') || n.includes('http')) return '🌐'
-    if (n.includes('agent') || n.includes('sub')) return '🤖'
-    if (n.includes('todo') || n.includes('task')) return '☑'
-    return '⚙'
-  }
-
-  // ── 节点构造器 ──
-  // 每个树节点：[ 竖线区 | 圆点 ] [ 时间 ] [ 标签 ] [ 内容 ]
-  // depth: 0=主链, 1=工具层, 2=子代理层
-  const mkNode = (opts: {
-    depth?: number
-    dot: string        // CSS class suffix: user|assistant|tool|result|sys|subagent
-    time?: string
-    label: string
-    labelCls?: string
-    content?: string
-    meta?: string      // 右侧小字（耗时、token等）
-    isLast?: boolean
-    isError?: boolean
-    expandable?: boolean
-  }): { root: HTMLElement; body: HTMLElement | null } => {
-    const depth = opts.depth ?? 0
-    const root = document.createElement('div')
-    root.className = `tl-node tl-depth-${String(depth)}${opts.isError ? ' tl-err' : ''}`
-
-    // 左侧时间列
-    const timeCol = document.createElement('div')
-    timeCol.className = 'tl-time'
-    timeCol.textContent = opts.time ?? ''
-
-    // 中间轨道（竖线 + 圆点）
-    const track = document.createElement('div')
-    track.className = `tl-track${opts.isLast ? ' tl-last' : ''}`
-    const dot = document.createElement('div')
-    dot.className = `tl-dot tl-dot-${opts.dot}${opts.isError ? ' tl-dot-err' : ''}`
-    track.appendChild(dot)
-
-    // 右侧内容区
-    const content = document.createElement('div')
-    content.className = 'tl-content'
-
-    const top = document.createElement('div')
-    top.className = 'tl-top'
-
-    const labelEl = document.createElement('span')
-    labelEl.className = `tl-label ${opts.labelCls ?? ('tl-label-' + opts.dot)}`
-    labelEl.textContent = opts.label
-    top.appendChild(labelEl)
-
-    if (opts.meta) {
-      const meta = document.createElement('span')
-      meta.className = 'tl-meta'
-      meta.textContent = opts.meta
-      top.appendChild(meta)
-    }
-
-    content.appendChild(top)
-
-    let body: HTMLElement | null = null
-    if (opts.content || opts.expandable) {
-      body = document.createElement('div')
-      body.className = 'tl-body'
-      if (opts.content) {
-        body.textContent = opts.content
-      }
-      content.appendChild(body)
-    }
-
-    root.appendChild(timeCol)
-    root.appendChild(track)
-    root.appendChild(content)
-    return { root, body }
-  }
-
-  // ── 预计算会话级统计 ──
-  const mainMsgs = msgs.filter((m) => !m.sidechain && classifyMessage(m).kind !== 'SysInjected')
-  const sysMsgs = msgs.filter((m) => classifyMessage(m).kind === 'SysInjected')
-  const assistantMsgs = mainMsgs.filter((m) => m.type === 'assistant')
-  const totalTools = assistantMsgs.reduce((s, m) => s + (m.toolCalls?.length ?? 0), 0)
-  const totalErrors = Array.from(resultByToolId.values()).filter((r) => r.isError).length
-  const firstUserMsg = mainMsgs.find((m) => m.type === 'user' && m.timestamp > 0)
-  const lastAsstMsg = [...mainMsgs].reverse().find((m) => m.type === 'assistant' && m.timestamp > 0)
-  const totalDurMs = (firstUserMsg && lastAsstMsg && lastAsstMsg.timestamp > firstUserMsg.timestamp)
-    ? lastAsstMsg.timestamp - firstUserMsg.timestamp : 0
-
-  // ── 概览统计行 ──
-  const statsEl = document.createElement('div')
-  statsEl.className = 'tl-stats'
-  statsEl.innerHTML = [
-    `<span class="tl-stat accent"><span class="tl-stat-val">${String(assistantMsgs.length)}</span><span class="tl-stat-lbl">${t('calltree_stat_turns')}</span></span>`,
-    `<span class="tl-stat"><span class="tl-stat-val">${String(totalTools)}</span><span class="tl-stat-lbl">${t('calltree_stat_tools')}</span></span>`,
-    totalErrors > 0 ? `<span class="tl-stat err"><span class="tl-stat-val">${String(totalErrors)}</span><span class="tl-stat-lbl">${t('calltree_stat_errors')}</span></span>` : '',
-    totalDurMs > 0 ? `<span class="tl-stat"><span class="tl-stat-val">${fmtDurMs(totalDurMs)}</span><span class="tl-stat-lbl">${t('calltree_stat_duration')}</span></span>` : '',
-  ].join('<span class="tl-stat-sep">·</span>')
-  calltreeArea.appendChild(statsEl)
-
-  // ── Token 分布条 ──
-  const tokBar = document.createElement('div')
-  tokBar.className = 'tl-tokbar'
-  tokBar.textContent = t('calltree_loading')
-  calltreeArea.appendChild(tokBar)
-  void fetchUsage(sid, st.lastModified).then((u) => {
-    if (sid !== selectedId) return
-    if (u === null) { tokBar.textContent = t('calltree_no_data'); return }
-    const total = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreationTokens
-    const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
-    const pct = (n: number): number => total > 0 ? n / total * 100 : 0
-    tokBar.innerHTML = ''
-    const bar = document.createElement('div'); bar.className = 'tl-tokbar-track'
-    for (const [cls, n] of [['in', u.inputTokens], ['out', u.outputTokens], ['cr', u.cacheReadTokens], ['cw', u.cacheCreationTokens]] as const) {
-      if (n > 0) {
-        const seg = document.createElement('div'); seg.className = `tl-tokseg tl-tokseg-${cls}`
-        seg.style.width = `${pct(n).toFixed(1)}%`
-        seg.title = `${cls === 'in' ? t('calltree_input') : cls === 'out' ? t('calltree_output') : cls === 'cr' ? t('calltree_cache_read') : t('calltree_cache_write')}: ${fmt(n)}`
-        bar.appendChild(seg)
-      }
-    }
-    tokBar.appendChild(bar)
-    const leg = document.createElement('div'); leg.className = 'tl-tokleg'
-    for (const [cls, lbl, n] of [['in', t('calltree_input'), u.inputTokens], ['out', t('calltree_output'), u.outputTokens], ['cr', t('calltree_cache_read'), u.cacheReadTokens], ['cw', t('calltree_cache_write'), u.cacheCreationTokens]] as const) {
-      if (n > 0) leg.innerHTML += `<span class="tl-tokleg-item"><span class="tl-tokdot tl-tokdot-${cls}"></span><span class="tl-toklbl">${lbl}</span><span class="tl-tokval">${fmt(n)}</span></span>`
-    }
-    leg.innerHTML += `<span class="tl-tokleg-item" style="margin-left:auto"><span class="tl-toklbl">${t('calltree_total')}</span><span class="tl-tokval">${fmt(total)}</span></span>`
-    tokBar.appendChild(leg)
-  })
-
-  // ── 树形时间轴 ──
-  const timeline = document.createElement('div')
-  timeline.className = 'tl-timeline'
-  calltreeArea.appendChild(timeline)
-
-  // 构建要渲染的所有节点序列
-  // 格式：{ kind, msg?, call?, result?, depth, date? }
-  type TlItem =
-    | { kind: 'date'; date: string }
-    | { kind: 'sys'; msg: typeof msgs[0]; idx: number; total: number }
-    | { kind: 'user'; msg: typeof msgs[0] }
-    | { kind: 'assistant'; msg: typeof msgs[0]; prevUserTs: number }
-    | { kind: 'tool'; call: { id: string; name: string; summary: string }; result: { isError: boolean; summary: string } | undefined; parentTs: number }
-    | { kind: 'subagent'; msg: typeof msgs[0]; depth: number }
-
-  const items: TlItem[] = []
-
-  // 系统注入节点（放最前）
-  for (let i = 0; i < sysMsgs.length; i++) {
-    items.push({ kind: 'sys', msg: sysMsgs[i], idx: i + 1, total: sysMsgs.length })
-  }
-
-  // 主链时间轴
-  let lastDate = ''
-  let lastUserTs = 0
-  for (const m of mainMsgs) {
-    const kind = classifyMessage(m)
-    if (kind.kind === 'SysInjected') continue
-    if (kind.kind === 'ToolResult') continue
-
-    // 日期分隔线
-    if (m.timestamp > 0) {
-      const d = fmtDate(m.timestamp)
-      if (d !== lastDate) {
-        items.push({ kind: 'date', date: d })
-        lastDate = d
-      }
-    }
-
-    if (m.type === 'user') {
-      lastUserTs = m.timestamp
-      items.push({ kind: 'user', msg: m })
-    } else if (m.type === 'assistant') {
-      items.push({ kind: 'assistant', msg: m, prevUserTs: lastUserTs })
-      // 工具调用作为子节点
-      for (const call of m.toolCalls ?? []) {
-        const result = resultByToolId.get(call.id)
-        items.push({ kind: 'tool', call, result, parentTs: m.timestamp })
-        // 子代理
-        for (const sm of sidechainByParentTool.get(call.id) ?? []) {
-          items.push({ kind: 'subagent', msg: sm, depth: 2 })
-        }
-      }
-    }
-  }
-
-  // 渲染每个节点
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]
-    const isLast = i === items.length - 1
-
-    if (item.kind === 'date') {
-      const divider = document.createElement('div')
-      divider.className = 'tl-date-divider'
-      divider.textContent = item.date
-      timeline.appendChild(divider)
-      continue
-    }
-
-    if (item.kind === 'sys') {
-      const preview = item.msg.content.replace(/\s+/g, ' ').slice(0, 60)
-      const { root, body } = mkNode({
-        depth: 0,
-        dot: 'sys',
-        time: fmtTs(item.msg.timestamp),
-        label: `系统注入 ${String(item.idx)}/${String(item.total)}`,
-        content: preview + (item.msg.content.length > 60 ? '…' : ''),
-        meta: `${String(item.msg.content.length)} 字符`,
-        expandable: true,
-      })
-      if (body) {
-        // 点击展开全文
-        body.style.cursor = 'pointer'
-        let expanded = false
-        body.addEventListener('click', () => {
-          expanded = !expanded
-          body.textContent = expanded
-            ? item.msg.content.slice(0, 2000) + (item.msg.content.length > 2000 ? '\n…' : '')
-            : preview + (item.msg.content.length > 60 ? '…' : '')
-          body.classList.toggle('tl-body-expanded', expanded)
-        })
-      }
-      timeline.appendChild(root)
-      continue
-    }
-
-    if (item.kind === 'user') {
-      const text = stripTools(item.msg.content)
-      if (!text) continue
-      const { root } = mkNode({
-        depth: 0,
-        dot: 'user',
-        time: fmtTs(item.msg.timestamp),
-        label: '用户',
-        content: text.slice(0, 200) + (text.length > 200 ? '…' : ''),
-        isLast,
-      })
-      timeline.appendChild(root)
-      continue
-    }
-
-    if (item.kind === 'assistant') {
-      const m = item.msg
-      const dur = item.prevUserTs > 0 && m.timestamp > item.prevUserTs
-        ? fmtDurMs(m.timestamp - item.prevUserTs) : ''
-      const tok = fmtTok(m)
-      const meta = [dur, tok].filter(Boolean).join('  ')
-      const text = stripTools(m.content)
-      const hasErr = (m.toolCalls ?? []).some((c) => resultByToolId.get(c.id)?.isError)
-      const { root, body } = mkNode({
-        depth: 0,
-        dot: 'assistant',
-        time: fmtTs(m.timestamp),
-        label: '助手',
-        content: text ? text.slice(0, 200) + (text.length > 200 ? '…' : '') : undefined,
-        meta,
-        isLast,
-        isError: hasErr,
-      })
-      void body  // body unused here but kept for future expansion
-      timeline.appendChild(root)
-      continue
-    }
-
-    if (item.kind === 'tool') {
-      const { call, result } = item
-      const isErr = result?.isError ?? false
-      const icon = toolIcon(call.name)
-      const summary = call.summary.replace(call.name, '').trim()
-      const { root } = mkNode({
-        depth: 1,
-        dot: isErr ? 'err' : 'tool',
-        time: '',
-        label: `${icon} ${call.name}`,
-        labelCls: isErr ? 'tl-label-err' : 'tl-label-tool',
-        content: [summary, result?.summary ? `→ ${result.summary.slice(0, 100)}` : ''].filter(Boolean).join('\n'),
-        isError: isErr,
-        isLast,
-      })
-      timeline.appendChild(root)
-      continue
-    }
-
-    if (item.kind === 'subagent') {
-      const text = stripTools(item.msg.content).slice(0, 120)
-      const { root } = mkNode({
-        depth: 2,
-        dot: 'subagent',
-        time: fmtTs(item.msg.timestamp),
-        label: item.msg.type === 'assistant' ? '子代理' : '子代理结果',
-        content: text || undefined,
-        isLast,
-      })
-      timeline.appendChild(root)
-      continue
-    }
-  }
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  target.classList.remove('msg-flash')
+  void target.offsetWidth
+  target.classList.add('msg-flash')
+  const flashEl = target
+  setTimeout(() => { flashEl.classList.remove('msg-flash') }, 2400)
 }
 
 function switchRightPane(pane: 'messages' | 'calltree'): void {
@@ -1235,7 +914,7 @@ function switchRightPane(pane: 'messages' | 'calltree'): void {
   viewTabCalltree?.classList.toggle('active', pane === 'calltree')
   msgArea.style.display = pane === 'messages' ? '' : 'none'
   if (calltreeArea !== null) calltreeArea.classList.toggle('visible', pane === 'calltree')
-  if (pane === 'calltree') renderCallTree()
+  if (pane === 'calltree') callTree?.render()
   else updateScrollBottomBtn()
 }
 
