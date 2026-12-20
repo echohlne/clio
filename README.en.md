@@ -12,7 +12,10 @@ If you work with Claude Code daily, your sessions pile up as hundreds of JSONL f
 
 ## Features
 
-- **Session list** — full-text search; filter by tag, archive status, or origin (user-initiated only / all); rename, tag, archive, fork; each row shows git branch, token count, and last-active time
+- **Session list** — full-text search, origin filter (user-initiated only / all); each row shows git branch, token count, message count, and last-active time
+- **Tag management** — attach one or more tags to a session (`rust`, `p0`, …); the tags panel lists every tag in use and filters on click; tags persist in a sidecar file, surviving reinstalls
+- **Archive** — archive finished sessions so the default list shows only active ones; toggle "include archived" to look back, and unarchive at any time
+- **Rename & fork** — give a session a custom title you will recognize (the original file is never touched); fork a browsing context from any session for side-by-side reference
 - **Message view** — Markdown rendering, syntax highlighting, collapsible messages, full year-month-day timestamps, side-by-side tabs to compare two sessions
 - **Call tree** — not just a flat message timeline but the real call structure: per-turn duration and token distribution, tool-call nodes with argument summaries and paired results, subagent sidechain threads nested under their parent call, failed nodes highlighted in red
 - **Export** — export as a self-contained styled HTML (ready to share) or raw JSONL; file is written to your system Downloads folder with a toast confirming the path
