@@ -31,7 +31,10 @@ interface SessionSummaryDto {
   firstPrompt: string | null
   customTitle: string | null
   tags: string[]
-  gitBranch: string | null
+  /** 顶层一般没有；真实数据放在 extra.gitBranch（见 sessionBranch()）*/
+  gitBranch?: string | null
+  /** 工具特有字段（Rust: Session.extra），如 gitBranch */
+  extra?: Record<string, unknown>
   lastModified: number
   createdAt: number
   archived: boolean
@@ -190,6 +193,60 @@ function sessionGroupKey(ms: number): string {
 
 // ── 会话列表渲染 ───────────────────────────────────────────────────────────
 
+/** Git 分支：Rust 侧放在 Session.extra.gitBranch（只在有值时写入），不是顶层字段 */
+function sessionBranch(s: SessionSummaryDto): string | null {
+  const extra = (s as unknown as { extra?: Record<string, unknown> }).extra
+  const b = extra?.['gitBranch']
+  return typeof b === 'string' && b !== '' ? b : null
+}
+
+function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, string>): HTMLLIElement {
+  const li = document.createElement('li')
+  const isActive = (Date.now() - s.lastModified) < 60_000
+  li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '') + (isActive ? ' active' : '')
+  li.dataset['sid'] = s.sessionId
+  const cwd = cwdShort(s.cwd)
+  const startDate = new Date(s.createdAt)
+  const startStr = new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit',
+    hour12: false, timeZone: DISPLAY_TZ,
+  }).format(startDate).replace(/\//g, '-')
+  const originBadge = !s.isHumanInitiated
+    ? '<span class="session-origin-badge" title="非用户直接发起（工具/子代理/API）">API</span>'
+    : ''
+  const branch = sessionBranch(s)
+  const branchHtml = branch !== null
+    ? `<span class="session-branch" title="Git 分支：${escapeHtml(branch)}">${escapeHtml(branch)}</span>`
+    : ''
+  const activeDot = isActive
+    ? '<span class="session-active-dot" title="活跃中（60s内有修改）"></span>'
+    : ''
+  const snippet = snippetMap?.get(s.sessionId)
+  const snippetHtml = snippet !== undefined
+    ? `<div class="session-snippet">${escapeHtml(snippet.slice(0, 120))}</div>`
+    : ''
+  li.innerHTML = `
+    <div class="session-title-row">
+      ${activeDot}<span class="session-title">${escapeHtml(sessionTitle(s))}</span>
+      <span class="session-time session-modified">${relativeTime(s.lastModified)}</span>
+    </div>
+    <div class="session-sub">
+      <span class="session-cwd" title="${escapeHtml(s.cwd)}">${escapeHtml(cwd)}</span>
+      <span class="session-start" title="开始时间">${startStr}</span>
+    </div>
+    ${snippetHtml}
+    <div class="session-meta">
+      ${branchHtml}
+      ${originBadge}
+      ${(s.tags ?? []).map((t) => `<span class="session-tag" style="${tagColor(t)}">${escapeHtml(t)}</span>`).join('')}
+    </div>
+  `
+  li.addEventListener('click', () => { void selectSession(s) })
+  li.addEventListener('contextmenu', (e) => { e.preventDefault(); showCtxMenu(e, s) })
+  return li
+}
+
 function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, string>): void {
   sessionList.innerHTML = ''
   if (list.length === 0) {
@@ -206,49 +263,12 @@ function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, stri
       head.textContent = t(group)
       sessionList.appendChild(head)
     }
-    const li = document.createElement('li')
-    const isActive = (Date.now() - s.lastModified) < 60_000
-    li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '') + (isActive ? ' active' : '')
-    li.dataset['sid'] = s.sessionId
-    const cwd = cwdShort(s.cwd)
-    const startDate = new Date(s.createdAt)
-    const startStr = new Intl.DateTimeFormat('zh-CN', {
-      month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit',
-      hour12: false, timeZone: DISPLAY_TZ,
-    }).format(startDate).replace(/\//g, '-')
-    const originBadge = !s.isHumanInitiated
-      ? '<span class="session-origin-badge" title="非用户直接发起（工具/子代理/API）">API</span>'
-      : ''
-    const branchHtml = s.gitBranch !== null && s.gitBranch !== ''
-      ? `<span class="session-branch" title="Git 分支：${escapeHtml(s.gitBranch)}">${escapeHtml(s.gitBranch)}</span>`
-      : ''
-    const activeDot = isActive
-      ? '<span class="session-active-dot" title="活跃中（60s内有修改）"></span>'
-      : ''
-    const snippet = snippetMap?.get(s.sessionId)
-    const snippetHtml = snippet !== undefined
-      ? `<div class="session-snippet">${escapeHtml(snippet.slice(0, 120))}</div>`
-      : ''
-    li.innerHTML = `
-      <div class="session-title-row">
-        ${activeDot}<span class="session-title">${escapeHtml(sessionTitle(s))}</span>
-        <span class="session-time session-modified">${relativeTime(s.lastModified)}</span>
-      </div>
-      <div class="session-sub">
-        <span class="session-cwd" title="${escapeHtml(s.cwd)}">${escapeHtml(cwd)}</span>
-        <span class="session-start" title="开始时间">${startStr}</span>
-      </div>
-      ${snippetHtml}
-      <div class="session-meta">
-        ${branchHtml}
-        ${originBadge}
-        ${s.tags.map((t) => `<span class="session-tag" style="${tagColor(t)}">${escapeHtml(t)}</span>`).join('')}
-      </div>
-    `
-    li.addEventListener('click', () => { void selectSession(s) })
-    li.addEventListener('contextmenu', (e) => { e.preventDefault(); showCtxMenu(e, s) })
-    sessionList.appendChild(li)
+    // 单条会话渲染失败不能拖垮整个列表（否则会显示成「加载失败」）
+    try {
+      sessionList.appendChild(buildSessionItem(s, snippetMap))
+    } catch (err) {
+      console.warn('[clio] 跳过无法渲染的会话', s.sessionId, err)
+    }
   }
 }
 
