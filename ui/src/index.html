@@ -1500,223 +1500,103 @@
     }
     .view-tab:hover { color: var(--text); }
     .view-tab.active { color: var(--text); border-bottom-color: var(--accent); }
-    /* 调用树面板 */
+
+    /* 调用树面板（时间轴树形视图）*/
     #calltree-area {
       display: none;
       flex: 1;
       overflow-y: auto;
-      padding: 18px 22px 26px;
+      padding: 16px 18px 30px;
       flex-direction: column;
       gap: 0;
     }
     #calltree-area.visible { display: flex; }
     #calltree-area::-webkit-scrollbar { width: 6px; }
     #calltree-area::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 3px; }
-    .ct-section-title {
-      font-size: 0.75rem;
-      font-weight: 700;
-      letter-spacing: 0.6px;
-      text-transform: uppercase;
-      color: var(--text-sub);
-      padding: 12px 0 6px;
-      flex-shrink: 0;
+    /* ── 统计行 ── */
+    .tl-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-shrink: 0; margin-bottom: 8px; }
+    .tl-stat { display: flex; align-items: baseline; gap: 5px; font-size: 0.78rem; }
+    .tl-stat-val { font-family: var(--font-mono); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+    .tl-stat.accent .tl-stat-val { color: var(--accent); }
+    .tl-stat.err .tl-stat-val { color: var(--red); }
+    .tl-stat-lbl { color: var(--text-sub); }
+    .tl-stat-sep { color: var(--border-mid); }
+    /* ── Token 分布条 ── */
+    .tl-tokbar { flex-shrink: 0; margin-bottom: 12px; }
+    .tl-tokbar-track { display: flex; height: 8px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); background: var(--bg-code); }
+    .tl-tokseg { height: 100%; min-width: 2px; }
+    .tl-tokseg-in { background: var(--sel); }
+    .tl-tokseg-out { background: var(--accent); }
+    .tl-tokseg-cr { background: color-mix(in srgb, var(--purple) 65%, var(--bg-alt)); }
+    .tl-tokseg-cw { background: var(--orange); }
+    .tl-tokleg { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 5px; font-size: 0.75rem; }
+    .tl-tokleg-item { display: flex; align-items: center; gap: 4px; }
+    .tl-tokdot { width: 7px; height: 7px; border-radius: 2px; }
+    .tl-tokdot-in { background: var(--sel); }
+    .tl-tokdot-out { background: var(--accent); }
+    .tl-tokdot-cr { background: color-mix(in srgb, var(--purple) 65%, var(--bg-alt)); }
+    .tl-tokdot-cw { background: var(--orange); }
+    .tl-toklbl { color: var(--text-sub); }
+    .tl-tokval { font-family: var(--font-mono); color: var(--text-muted); }
+    /* ── 时间轴树 ── */
+    .tl-timeline { display: flex; flex-direction: column; gap: 2px; }
+    .tl-node { display: flex; align-items: flex-start; gap: 0; }
+    .tl-node.tl-depth-1 { margin-left: 92px; }
+    .tl-node.tl-depth-2 { margin-left: 148px; }
+    .tl-time {
+      flex: 0 0 62px; text-align: right; padding-top: 3px;
+      font-family: var(--font-mono); font-size: 0.66rem; color: var(--text-sub);
+      font-variant-numeric: tabular-nums; white-space: nowrap;
     }
-    /* ── 概览卡片 ── */
-    .ct-overview {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-      margin-bottom: 4px;
-      flex-shrink: 0;
-      background:
-        radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 55%),
-        radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--sel) 6%, transparent), transparent 55%);
+    .tl-track {
+      flex: 0 0 30px; position: relative; align-self: stretch;
+      display: flex; align-items: flex-start; justify-content: center;
     }
-    .ct-stat-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .ct-stat {
-      display: flex; flex-direction: column; gap: 2px;
-      background: color-mix(in srgb, var(--bg-alt) 80%, transparent);
-      border: 1px solid var(--border);
-      border-radius: 8px; padding: 6px 12px; min-width: 88px; flex: 1;
+    .tl-track::before {
+      content: ''; position: absolute; left: 50%; top: 0; bottom: 0;
+      width: 1px; transform: translateX(-50%);
+      background: color-mix(in srgb, var(--border-mid) 70%, transparent);
     }
-    .ct-stat-val { font-family: var(--font-mono); font-size: 1.02rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-    .ct-stat-label { font-size: 0.7rem; color: var(--text-sub); letter-spacing: 0.5px; }
-    .ct-stat.warn .ct-stat-val { color: var(--red); }
-    .ct-stat.accent .ct-stat-val { color: var(--accent); }
-    /* ── Token 分布（分段条 + 图例）── */
-    .ct-token-bar {
-      display: flex; align-items: center; gap: 10px;
-      padding: 8px 12px; background: var(--bg-alt);
-      border-radius: 6px; border: 1px solid var(--border);
-      margin: 8px 0 2px; flex-wrap: wrap; flex-shrink: 0;
+    .tl-node.tl-last .tl-track::before { bottom: 50%; }
+    .tl-dot {
+      position: relative; z-index: 1; margin-top: 3px;
+      width: 9px; height: 9px; border-radius: 50%;
+      border: 2px solid var(--border-mid); background: var(--bg);
+      box-sizing: content-box;
     }
-    .ct-token-segwrap { width: 100%; }
-    .ct-token-segbar {
-      display: flex; height: 9px; border-radius: 5px; overflow: hidden;
-      border: 1px solid var(--border); background: var(--bg-code);
+    .tl-dot-user { background: var(--sel); border-color: color-mix(in srgb, var(--sel) 40%, transparent); }
+    .tl-dot-assistant { background: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+    .tl-dot-tool { background: var(--purple); border-color: color-mix(in srgb, var(--purple) 40%, transparent); width: 7px; height: 7px; border-radius: 2px; }
+    .tl-dot-sys { background: var(--text-sub); border-color: var(--border-mid); width: 7px; height: 7px; border-radius: 2px; }
+    .tl-dot-subagent { background: var(--purple); border-color: color-mix(in srgb, var(--purple) 40%, transparent); width: 7px; height: 7px; }
+    .tl-dot-err, .tl-dot.tl-dot-err { background: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+    .tl-node.tl-err .tl-dot { background: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+    .tl-node.tl-err .tl-label { color: var(--red); }
+    .tl-content { flex: 1; min-width: 0; padding: 1px 0 4px; }
+    .tl-top { display: flex; align-items: baseline; gap: 10px; }
+    .tl-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.3px; flex-shrink: 0; }
+    .tl-label-user { color: var(--sel); }
+    .tl-label-assistant { color: var(--accent); }
+    .tl-label-tool { color: var(--purple); font-family: var(--font-mono); }
+    .tl-label-sys { color: var(--text-sub); }
+    .tl-label-subagent { color: var(--purple); }
+    .tl-label-err { color: var(--red); font-family: var(--font-mono); }
+    .tl-meta { font-size: 0.7rem; color: var(--text-sub); font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tl-body {
+      font-size: 0.8rem; color: var(--text-dim); line-height: 1.5;
+      padding: 1px 10px 2px 0; white-space: pre-wrap; word-break: break-word;
+      display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
     }
-    .ct-token-seg { height: 100%; min-width: 2px; }
-    .ct-token-seg.in { background: var(--sel); }
-    .ct-token-seg.out { background: var(--accent); }
-    .ct-token-seg.cr { background: color-mix(in srgb, var(--purple) 65%, var(--bg-alt)); }
-    .ct-token-seg.cw { background: var(--orange); }
-    .ct-token-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
-    .ct-token-item { display: flex; align-items: center; gap: 5px; font-size: 0.8rem; }
-    .ct-token-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
-    .ct-token-dot.in { background: var(--sel); }
-    .ct-token-dot.out { background: var(--accent); }
-    .ct-token-dot.cr { background: color-mix(in srgb, var(--purple) 65%, var(--bg-alt)); }
-    .ct-token-dot.cw { background: var(--orange); }
-    .ct-token-label { color: var(--text-sub); }
-    .ct-token-val { font-family: var(--font-mono); color: var(--text-muted); font-weight: 500; }
-    .ct-token-pct { font-size: 0.75rem; color: var(--text-sub); font-variant-numeric: tabular-nums; }
-    .ct-sys-block { margin-bottom: 6px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex-shrink: 0; }
-    .ct-sys-header {
-      display: flex; align-items: center; gap: 6px; padding: 6px 10px;
-      cursor: pointer; background: var(--bg-alt); font-size: 0.82rem; color: var(--text-dim); user-select: none;
-    }
-    .ct-sys-header:hover { background: var(--bg-hover); }
-    .ct-sys-body {
-      display: none; font-size: 0.8rem; font-family: var(--font-mono); color: var(--text-sub);
-      white-space: pre-wrap; word-break: break-all; padding: 8px 10px;
-      max-height: 240px; overflow-y: auto; background: var(--bg-code);
-    }
-    .ct-sys-block.open .ct-sys-body { display: block; }
-    /* ── 轮次卡片（Turn card）── */
-    .ct-turn {
-      position: relative;
-      margin-bottom: 6px;
-      flex-shrink: 0;
-    }
-    .ct-turn::before {
-      content: '';
-      position: absolute;
-      left: 15px; top: 36px; bottom: -6px;
-      width: 1px;
-      background: linear-gradient(to bottom, var(--border-mid) 0%, transparent 100%);
-      pointer-events: none;
-    }
-    .ct-turn:last-child::before { display: none; }
-    /* 用户气泡（蓝色点 + 文字行） */
-    .ct-user-row {
-      display: flex; align-items: center; gap: 10px;
-      padding: 7px 10px 7px 10px; margin-bottom: 4px;
-      border-radius: 8px;
-      background: color-mix(in srgb, var(--sel) 8%, transparent);
-      border: 1px solid color-mix(in srgb, var(--sel) 25%, transparent);
-    }
-    .ct-user-dot {
-      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
-      background: var(--sel);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--sel) 25%, transparent);
-    }
-    .ct-user-text { flex: 1; font-size: 0.84rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ct-user-ts { font-size: 0.72rem; color: var(--text-sub); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-    /* 助手卡片 */
-    .ct-assistant-card {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      margin-left: 24px;
-      background: var(--bg-alt);
-    }
-    .ct-assistant-card.ct-failed {
-      border-color: color-mix(in srgb, var(--red) 45%, var(--border));
-    }
-    .ct-assistant-header {
+    .tl-body.tl-body-expanded { display: block; -webkit-line-clamp: unset; cursor: pointer; }
+    .tl-node.tl-depth-1 .tl-body { font-size: 0.77rem; color: var(--text-sub); }
+    .tl-date-divider {
       display: flex; align-items: center; gap: 8px;
-      padding: 7px 12px;
-      background: color-mix(in srgb, var(--accent) 7%, var(--bg-alt));
-      border-bottom: 1px solid var(--border);
-      cursor: pointer; user-select: none;
+      margin: 8px 0 4px; flex-shrink: 0;
+      font-size: 0.68rem; color: var(--text-sub); letter-spacing: 0.8px;
     }
-    .ct-assistant-card.ct-failed .ct-assistant-header {
-      background: color-mix(in srgb, var(--red) 7%, var(--bg-alt));
-    }
-    .ct-assistant-dot {
-      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
-      background: var(--accent);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
-    }
-    .ct-assistant-card.ct-failed .ct-assistant-dot { background: var(--red); box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 25%, transparent); }
-    .ct-assistant-label { font-size: 0.74rem; font-weight: 700; color: var(--accent); letter-spacing: 0.3px; flex-shrink: 0; }
-    .ct-assistant-card.ct-failed .ct-assistant-label { color: var(--red); }
-    .ct-turn-num { font-size: 0.72rem; color: var(--text-sub); flex-shrink: 0; }
-    .ct-assistant-ts { font-size: 0.72rem; color: var(--text-sub); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-    .ct-msg-duration { font-size: 0.72rem; color: var(--orange); font-variant-numeric: tabular-nums; flex-shrink: 0; font-family: var(--font-mono); }
-    .ct-msg-tokens { font-size: 0.72rem; font-family: var(--font-mono); color: var(--text-sub); flex-shrink: 0; white-space: nowrap; }
-    .ct-status-badge {
-      margin-left: auto; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.5px;
-      padding: 2px 7px; border-radius: 999px;
-    }
-    .ct-status-ok { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
-    .ct-status-err { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
-    .ct-collapse-btn {
-      background: transparent; border: none; cursor: pointer;
-      color: var(--text-sub); font-size: 0.8rem; padding: 0 2px; line-height: 1; flex-shrink: 0;
-    }
-    .ct-collapse-btn:hover { color: var(--text); }
-    .ct-assistant-body { padding: 6px 0 2px; }
-    .ct-assistant-body.ct-collapsed { display: none; }
-    /* 文本摘要行 */
-    .ct-msg-text {
-      font-size: 0.83rem; color: var(--text-dim); padding: 2px 12px 6px;
-      line-height: 1.55; display: -webkit-box; -webkit-box-orient: vertical;
-      -webkit-line-clamp: 3; overflow: hidden;
-    }
-    /* ── 工具调用节点 ── */
-    .ct-tools-section { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 3px; }
-    .ct-tool-node {
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      overflow: hidden;
-      transition: border-color 0.15s;
-    }
-    .ct-tool-node:hover { border-color: var(--border-mid); }
-    .ct-tool-node.ct-failed { border-color: color-mix(in srgb, var(--red) 40%, var(--border)); }
-    .ct-tool-header {
-      display: flex; align-items: center; gap: 7px;
-      padding: 5px 10px; cursor: default;
-      background: color-mix(in srgb, var(--bg-code) 60%, transparent);
-    }
-    .ct-tool-icon {
-      width: 18px; height: 18px; border-radius: 4px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 0.75rem; flex-shrink: 0;
-      background: color-mix(in srgb, var(--accent) 15%, transparent);
-      color: var(--accent);
-    }
-    .ct-tool-icon-err { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
-    .ct-tool-name { font-family: var(--font-mono); font-size: 0.8rem; font-weight: 600; color: var(--purple); flex-shrink: 0; }
-    .ct-tool-summary { font-size: 0.78rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-    .ct-tool-result-wrap {
-      border-top: 1px solid var(--border);
-      padding: 4px 10px 4px 35px;
-      background: var(--bg-code);
-    }
-    .ct-tool-result { font-size: 0.77rem; color: var(--text-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ct-tool-result-err { color: var(--red); }
-    .ct-tool-arr { font-size: 0.72rem; color: var(--text-sub); flex-shrink: 0; margin-right: 2px; }
-    /* 子代理 */
-    .ct-sub-chain {
-      margin: 3px 8px 4px 28px;
-      border-left: 2px solid color-mix(in srgb, var(--purple) 35%, var(--border));
-      border-radius: 0 6px 6px 0;
-      padding: 0 0 0 10px;
-      background: color-mix(in srgb, var(--purple) 4%, transparent);
-    }
-    .ct-sub-chain.ct-collapsed { display: none; }
-    .ct-sub-row {
-      display: flex; align-items: center; gap: 7px;
-      padding: 4px 8px 4px 0; font-size: 0.8rem;
-    }
-    .ct-sub-role { font-size: 0.7rem; font-weight: 700; flex-shrink: 0; }
-    .ct-sub-role.assistant { color: var(--purple); }
-    .ct-sub-role.user { color: var(--sel); }
-    .ct-sub-preview { flex: 1; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ct-msg-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; font-size: 0.84rem; flex-shrink: 0; }
-    .ct-msg-role { flex: 0 0 50px; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.3px; }
-    .ct-msg-preview { flex: 1; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tl-date-divider::before { content: ''; flex: 1; height: 1px; background: var(--border); }
+    .tl-date-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
     /* keep reused classes */
     .settings-toggle-group {
       display: flex;

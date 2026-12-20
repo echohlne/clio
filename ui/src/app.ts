@@ -868,7 +868,7 @@ function fetchUsage(sid: string, lastModified: number): Promise<{ inputTokens: n
   }).catch(() => null)
 }
 
-/** 渲染调用树：概览统计 + Token 分布 + 轮次卡片（含工具节点） */
+/** 渲染调用树：真正的时间轴树形视图 */
 function renderCallTree(): void {
   if (calltreeArea === null) return
   calltreeArea.innerHTML = ''
@@ -892,7 +892,6 @@ function renderCallTree(): void {
       for (const r of m.toolResults) resultByToolId.set(r.toolUseId, { isError: r.isError, summary: r.summary })
     }
   }
-  const mainMsgs = msgs.filter((m) => !m.sidechain && classifyMessage(m).kind !== 'SysInjected')
   const sidechainMsgs = msgs.filter((m) => m.sidechain === true)
   const sidechainByParentTool = new Map<string, (typeof msgs[0])[]>()
   for (const m of sidechainMsgs) {
@@ -901,314 +900,334 @@ function renderCallTree(): void {
     sidechainByParentTool.get(key)!.push(m)
   }
 
-  const fmtTokens = (m: typeof msgs[0]): string => {
+  // ── 格式化工具函数 ──
+  const fmtTs = (ms: number): string => {
+    if (ms <= 0) return ''
+    return new Intl.DateTimeFormat('zh-CN', {
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    }).format(new Date(ms))
+  }
+  const fmtDate = (ms: number): string => {
+    if (ms <= 0) return ''
+    return new Intl.DateTimeFormat('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date(ms)).replace(/\//g, '-')
+  }
+  const fmtDurMs = (ms: number): string => {
+    if (ms <= 0) return ''
+    const s = ms / 1000
+    return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`
+  }
+  const fmtTok = (m: typeof msgs[0]): string => {
     const extra = (m as unknown as Record<string, unknown>)['extra'] as Record<string, unknown> | undefined
     const u = extra?.['tokenUsage'] as { inputTokens?: number; outputTokens?: number } | undefined
     if (!u || ((u.inputTokens ?? 0) + (u.outputTokens ?? 0) === 0)) return ''
-    const f = (n: number | undefined): string => n && n > 0 ? (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)) : '—'
+    const f = (n: number | undefined): string => n && n > 0 ? (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)) : '0'
     return `↑${f(u.inputTokens)} ↓${f(u.outputTokens)}`
   }
-  const fmtTs = (ms: number): string => ms > 0 ? new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  }).format(new Date(ms)) : ''
+  const stripTools = (s: string): string =>
+    s.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim()
 
-  // ── 工具图标映射 ──
-  const toolIcon = (name: string, isError: boolean): string => {
-    if (isError) return '✕'
+  const toolIcon = (name: string): string => {
     const n = name.toLowerCase()
     if (n.includes('bash') || n.includes('shell') || n.includes('cmd')) return '⌨'
-    if (n.includes('read') || n.includes('file') || n.includes('write')) return '📄'
+    if (n.includes('write')) return '✍'
+    if (n.includes('read') || n.includes('file')) return '📄'
+    if (n.includes('edit') || n.includes('patch')) return '✏'
     if (n.includes('search') || n.includes('grep') || n.includes('glob')) return '🔍'
     if (n.includes('web') || n.includes('fetch') || n.includes('http')) return '🌐'
     if (n.includes('agent') || n.includes('sub')) return '🤖'
-    if (n.includes('edit') || n.includes('patch')) return '✏'
     if (n.includes('todo') || n.includes('task')) return '☑'
     return '⚙'
   }
 
+  // ── 节点构造器 ──
+  // 每个树节点：[ 竖线区 | 圆点 ] [ 时间 ] [ 标签 ] [ 内容 ]
+  // depth: 0=主链, 1=工具层, 2=子代理层
+  const mkNode = (opts: {
+    depth?: number
+    dot: string        // CSS class suffix: user|assistant|tool|result|sys|subagent
+    time?: string
+    label: string
+    labelCls?: string
+    content?: string
+    meta?: string      // 右侧小字（耗时、token等）
+    isLast?: boolean
+    isError?: boolean
+    expandable?: boolean
+  }): { root: HTMLElement; body: HTMLElement | null } => {
+    const depth = opts.depth ?? 0
+    const root = document.createElement('div')
+    root.className = `tl-node tl-depth-${String(depth)}${opts.isError ? ' tl-err' : ''}`
+
+    // 左侧时间列
+    const timeCol = document.createElement('div')
+    timeCol.className = 'tl-time'
+    timeCol.textContent = opts.time ?? ''
+
+    // 中间轨道（竖线 + 圆点）
+    const track = document.createElement('div')
+    track.className = `tl-track${opts.isLast ? ' tl-last' : ''}`
+    const dot = document.createElement('div')
+    dot.className = `tl-dot tl-dot-${opts.dot}${opts.isError ? ' tl-dot-err' : ''}`
+    track.appendChild(dot)
+
+    // 右侧内容区
+    const content = document.createElement('div')
+    content.className = 'tl-content'
+
+    const top = document.createElement('div')
+    top.className = 'tl-top'
+
+    const labelEl = document.createElement('span')
+    labelEl.className = `tl-label ${opts.labelCls ?? ('tl-label-' + opts.dot)}`
+    labelEl.textContent = opts.label
+    top.appendChild(labelEl)
+
+    if (opts.meta) {
+      const meta = document.createElement('span')
+      meta.className = 'tl-meta'
+      meta.textContent = opts.meta
+      top.appendChild(meta)
+    }
+
+    content.appendChild(top)
+
+    let body: HTMLElement | null = null
+    if (opts.content || opts.expandable) {
+      body = document.createElement('div')
+      body.className = 'tl-body'
+      if (opts.content) {
+        body.textContent = opts.content
+      }
+      content.appendChild(body)
+    }
+
+    root.appendChild(timeCol)
+    root.appendChild(track)
+    root.appendChild(content)
+    return { root, body }
+  }
+
   // ── 预计算会话级统计 ──
+  const mainMsgs = msgs.filter((m) => !m.sidechain && classifyMessage(m).kind !== 'SysInjected')
+  const sysMsgs = msgs.filter((m) => classifyMessage(m).kind === 'SysInjected')
   const assistantMsgs = mainMsgs.filter((m) => m.type === 'assistant')
   const totalTools = assistantMsgs.reduce((s, m) => s + (m.toolCalls?.length ?? 0), 0)
   const totalErrors = Array.from(resultByToolId.values()).filter((r) => r.isError).length
-  const sysMsgs = msgs.filter((m) => classifyMessage(m).kind === 'SysInjected')
-  // total duration = last assistant ts - first user ts
-  const firstUser = mainMsgs.find((m) => m.type === 'user' && m.timestamp > 0)
-  const lastAssistant = [...mainMsgs].reverse().find((m) => m.type === 'assistant' && m.timestamp > 0)
-  const totalDurMs = (firstUser && lastAssistant && lastAssistant.timestamp > firstUser.timestamp)
-    ? lastAssistant.timestamp - firstUser.timestamp : 0
-  const fmtDur = (ms: number): string => {
-    if (ms <= 0) return '—'
-    const s = ms / 1000
-    return s < 60 ? `${s.toFixed(0)}s` : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`
-  }
+  const firstUserMsg = mainMsgs.find((m) => m.type === 'user' && m.timestamp > 0)
+  const lastAsstMsg = [...mainMsgs].reverse().find((m) => m.type === 'assistant' && m.timestamp > 0)
+  const totalDurMs = (firstUserMsg && lastAsstMsg && lastAsstMsg.timestamp > firstUserMsg.timestamp)
+    ? lastAsstMsg.timestamp - firstUserMsg.timestamp : 0
 
-  // ── 概览卡片 ──
-  const overviewTitle = document.createElement('div')
-  overviewTitle.className = 'ct-section-title'
-  overviewTitle.textContent = t('calltree_overview')
-  calltreeArea.appendChild(overviewTitle)
+  // ── 概览统计行 ──
+  const statsEl = document.createElement('div')
+  statsEl.className = 'tl-stats'
+  statsEl.innerHTML = [
+    `<span class="tl-stat accent"><span class="tl-stat-val">${String(assistantMsgs.length)}</span><span class="tl-stat-lbl">${t('calltree_stat_turns')}</span></span>`,
+    `<span class="tl-stat"><span class="tl-stat-val">${String(totalTools)}</span><span class="tl-stat-lbl">${t('calltree_stat_tools')}</span></span>`,
+    totalErrors > 0 ? `<span class="tl-stat err"><span class="tl-stat-val">${String(totalErrors)}</span><span class="tl-stat-lbl">${t('calltree_stat_errors')}</span></span>` : '',
+    totalDurMs > 0 ? `<span class="tl-stat"><span class="tl-stat-val">${fmtDurMs(totalDurMs)}</span><span class="tl-stat-lbl">${t('calltree_stat_duration')}</span></span>` : '',
+  ].join('<span class="tl-stat-sep">·</span>')
+  calltreeArea.appendChild(statsEl)
 
-  const overview = document.createElement('div')
-  overview.className = 'ct-overview'
-  const statRow = document.createElement('div')
-  statRow.className = 'ct-stat-row'
-
-  const mkStat = (val: string, label: string, cls?: string): HTMLElement => {
-    const el = document.createElement('div')
-    el.className = `ct-stat${cls ? ` ${cls}` : ''}`
-    const v = document.createElement('div'); v.className = 'ct-stat-val'; v.textContent = val
-    const l = document.createElement('div'); l.className = 'ct-stat-label'; l.textContent = label
-    el.appendChild(v); el.appendChild(l)
-    return el
-  }
-  statRow.appendChild(mkStat(String(assistantMsgs.length), t('calltree_stat_turns'), 'accent'))
-  statRow.appendChild(mkStat(String(totalTools), t('calltree_stat_tools')))
-  statRow.appendChild(mkStat(String(totalErrors), t('calltree_stat_errors'), totalErrors > 0 ? 'warn' : ''))
-  statRow.appendChild(mkStat(fmtDur(totalDurMs), t('calltree_stat_duration')))
-  overview.appendChild(statRow)
-  calltreeArea.appendChild(overview)
-
-  // ── Token 用量（分段彩色条）──
-  const tokTitle = document.createElement('div')
-  tokTitle.className = 'ct-section-title'
-  tokTitle.textContent = t('calltree_tokens')
-  calltreeArea.appendChild(tokTitle)
+  // ── Token 分布条 ──
   const tokBar = document.createElement('div')
-  tokBar.className = 'ct-token-bar'
+  tokBar.className = 'tl-tokbar'
   tokBar.textContent = t('calltree_loading')
   calltreeArea.appendChild(tokBar)
-
   void fetchUsage(sid, st.lastModified).then((u) => {
     if (sid !== selectedId) return
     if (u === null) { tokBar.textContent = t('calltree_no_data'); return }
     const total = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreationTokens
     const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
-    const pct = (n: number): string => total > 0 ? `${Math.round(n / total * 100)}%` : '0%'
-    const pctNum = (n: number): number => total > 0 ? n / total * 100 : 0
+    const pct = (n: number): number => total > 0 ? n / total * 100 : 0
     tokBar.innerHTML = ''
-
-    // 分段条
-    const segWrap = document.createElement('div'); segWrap.className = 'ct-token-segwrap'
-    const segBar = document.createElement('div'); segBar.className = 'ct-token-segbar'
+    const bar = document.createElement('div'); bar.className = 'tl-tokbar-track'
     for (const [cls, n] of [['in', u.inputTokens], ['out', u.outputTokens], ['cr', u.cacheReadTokens], ['cw', u.cacheCreationTokens]] as const) {
       if (n > 0) {
-        const seg = document.createElement('div')
-        seg.className = `ct-token-seg ${cls}`
-        seg.style.width = `${pctNum(n).toFixed(1)}%`
-        seg.title = `${fmt(n)} (${pct(n)})`
-        segBar.appendChild(seg)
+        const seg = document.createElement('div'); seg.className = `tl-tokseg tl-tokseg-${cls}`
+        seg.style.width = `${pct(n).toFixed(1)}%`
+        seg.title = `${cls === 'in' ? t('calltree_input') : cls === 'out' ? t('calltree_output') : cls === 'cr' ? t('calltree_cache_read') : t('calltree_cache_write')}: ${fmt(n)}`
+        bar.appendChild(seg)
       }
     }
-    segWrap.appendChild(segBar)
-    tokBar.appendChild(segWrap)
-
-    // 图例
-    const legend = document.createElement('div'); legend.className = 'ct-token-legend'
-    const labels: [string, string, number][] = [
-      ['in', t('calltree_input'), u.inputTokens],
-      ['out', t('calltree_output'), u.outputTokens],
-      ['cr', t('calltree_cache_read'), u.cacheReadTokens],
-      ['cw', t('calltree_cache_write'), u.cacheCreationTokens],
-    ]
-    for (const [cls, label, n] of labels) {
-      const item = document.createElement('span'); item.className = 'ct-token-item'
-      item.innerHTML = `<span class="ct-token-dot ${cls}"></span><span class="ct-token-label">${label}</span><span class="ct-token-val">${fmt(n)}</span><span class="ct-token-pct">${pct(n)}</span>`
-      legend.appendChild(item)
+    tokBar.appendChild(bar)
+    const leg = document.createElement('div'); leg.className = 'tl-tokleg'
+    for (const [cls, lbl, n] of [['in', t('calltree_input'), u.inputTokens], ['out', t('calltree_output'), u.outputTokens], ['cr', t('calltree_cache_read'), u.cacheReadTokens], ['cw', t('calltree_cache_write'), u.cacheCreationTokens]] as const) {
+      if (n > 0) leg.innerHTML += `<span class="tl-tokleg-item"><span class="tl-tokdot tl-tokdot-${cls}"></span><span class="tl-toklbl">${lbl}</span><span class="tl-tokval">${fmt(n)}</span></span>`
     }
-    const totalItem = document.createElement('span'); totalItem.className = 'ct-token-item'
-    totalItem.style.marginLeft = 'auto'
-    totalItem.innerHTML = `<span class="ct-token-label">${t('calltree_total')}</span><span class="ct-token-val">${fmt(total)}</span>`
-    legend.appendChild(totalItem)
-    tokBar.appendChild(legend)
+    leg.innerHTML += `<span class="tl-tokleg-item" style="margin-left:auto"><span class="tl-toklbl">${t('calltree_total')}</span><span class="tl-tokval">${fmt(total)}</span></span>`
+    tokBar.appendChild(leg)
   })
 
-  // ── 系统提示（上下文注入）──
-  if (sysMsgs.length > 0) {
-    const sysTitle = document.createElement('div')
-    sysTitle.className = 'ct-section-title'
-    sysTitle.textContent = t('calltree_injection', { n: sysMsgs.length })
-    calltreeArea.appendChild(sysTitle)
-    for (const m of sysMsgs.slice(0, 8)) {
-      const block = document.createElement('div'); block.className = 'ct-sys-block'
-      const header = document.createElement('div'); header.className = 'ct-sys-header'
-      const preview = m.content.replace(/\s+/g, ' ').slice(0, 90)
-      const label = (): string => `${block.classList.contains('open') ? '▼' : '▶'} ${preview}${m.content.length > 90 ? '…' : ''}（${String(m.content.length)} 字符）`
-      header.textContent = label()
-      const body = document.createElement('pre'); body.className = 'ct-sys-body'
-      body.textContent = m.content.slice(0, 3000) + (m.content.length > 3000 ? '\n…（已截断）' : '')
-      header.addEventListener('click', () => { block.classList.toggle('open'); header.textContent = label() })
-      block.appendChild(header); block.appendChild(body)
-      calltreeArea.appendChild(block)
-    }
+  // ── 树形时间轴 ──
+  const timeline = document.createElement('div')
+  timeline.className = 'tl-timeline'
+  calltreeArea.appendChild(timeline)
+
+  // 构建要渲染的所有节点序列
+  // 格式：{ kind, msg?, call?, result?, depth, date? }
+  type TlItem =
+    | { kind: 'date'; date: string }
+    | { kind: 'sys'; msg: typeof msgs[0]; idx: number; total: number }
+    | { kind: 'user'; msg: typeof msgs[0] }
+    | { kind: 'assistant'; msg: typeof msgs[0]; prevUserTs: number }
+    | { kind: 'tool'; call: { id: string; name: string; summary: string }; result: { isError: boolean; summary: string } | undefined; parentTs: number }
+    | { kind: 'subagent'; msg: typeof msgs[0]; depth: number }
+
+  const items: TlItem[] = []
+
+  // 系统注入节点（放最前）
+  for (let i = 0; i < sysMsgs.length; i++) {
+    items.push({ kind: 'sys', msg: sysMsgs[i], idx: i + 1, total: sysMsgs.length })
   }
 
-  // ── 轮次树 ──
-  const treeTitle = document.createElement('div')
-  treeTitle.className = 'ct-section-title'
-  treeTitle.textContent = t('calltree_tree')
-  calltreeArea.appendChild(treeTitle)
-
-  // 配对 user+assistant 轮次
-  const turns: Array<{ user: typeof msgs[0] | null; assistant: typeof msgs[0] | null }> = []
-  let pendingUser: typeof msgs[0] | null = null
+  // 主链时间轴
+  let lastDate = ''
+  let lastUserTs = 0
   for (const m of mainMsgs) {
-    const kind = classifyMessage(m).kind
-    if (kind === 'ToolResult') continue // 工具结果行跳过（已内联到工具节点）
+    const kind = classifyMessage(m)
+    if (kind.kind === 'SysInjected') continue
+    if (kind.kind === 'ToolResult') continue
+
+    // 日期分隔线
+    if (m.timestamp > 0) {
+      const d = fmtDate(m.timestamp)
+      if (d !== lastDate) {
+        items.push({ kind: 'date', date: d })
+        lastDate = d
+      }
+    }
+
     if (m.type === 'user') {
-      pendingUser = m
+      lastUserTs = m.timestamp
+      items.push({ kind: 'user', msg: m })
     } else if (m.type === 'assistant') {
-      turns.push({ user: pendingUser, assistant: m })
-      pendingUser = null
-    }
-  }
-  if (pendingUser) turns.push({ user: pendingUser, assistant: null })
-
-  // 渲染工具调用节点（新卡片样式）
-  const renderToolNode = (call: { id: string; name: string; summary: string }): HTMLElement => {
-    const result = resultByToolId.get(call.id)
-    const isErr = result?.isError ?? false
-    const node = document.createElement('div')
-    node.className = `ct-tool-node${isErr ? ' ct-failed' : ''}`
-
-    const header = document.createElement('div'); header.className = 'ct-tool-header'
-    const icon = document.createElement('span')
-    icon.className = `ct-tool-icon${isErr ? ' ct-tool-icon-err' : ''}`
-    icon.textContent = toolIcon(call.name, isErr)
-    const nameEl = document.createElement('span'); nameEl.className = 'ct-tool-name'; nameEl.textContent = call.name
-    const summaryEl = document.createElement('span'); summaryEl.className = 'ct-tool-summary'
-    summaryEl.textContent = call.summary.replace(call.name, '').trim()
-    header.appendChild(icon); header.appendChild(nameEl)
-    if (summaryEl.textContent) header.appendChild(summaryEl)
-
-    // 结果行
-    if (result?.summary) {
-      const arrEl = document.createElement('span'); arrEl.className = 'ct-tool-arr'; arrEl.textContent = '→'
-      header.appendChild(arrEl)
-      const resWrap = document.createElement('div'); resWrap.className = 'ct-tool-result-wrap'
-      const resEl = document.createElement('span'); resEl.className = `ct-tool-result${isErr ? ' ct-tool-result-err' : ''}`
-      resEl.textContent = result.summary.slice(0, 120)
-      resWrap.appendChild(resEl)
-      node.appendChild(header); node.appendChild(resWrap)
-    } else {
-      node.appendChild(header)
-    }
-
-    // 子代理线程
-    const subchain = sidechainByParentTool.get(call.id) ?? []
-    if (subchain.length > 0) {
-      const subBody = document.createElement('div'); subBody.className = 'ct-sub-chain'
-      for (const sm of subchain) {
-        const row = document.createElement('div'); row.className = 'ct-sub-row'
-        const roleEl = document.createElement('span')
-        roleEl.className = `ct-sub-role ${sm.type}`
-        roleEl.textContent = sm.type === 'assistant' ? t('calltree_subagent') : t('calltree_subagent_result')
-        const previewEl = document.createElement('span'); previewEl.className = 'ct-sub-preview'
-        previewEl.textContent = sm.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim().slice(0, 100)
-        row.appendChild(roleEl); row.appendChild(previewEl)
-        subBody.appendChild(row)
-      }
-      const colBtn = document.createElement('button'); colBtn.className = 'ct-collapse-btn'; colBtn.textContent = '▼'
-      colBtn.addEventListener('click', () => {
-        const c = subBody.classList.toggle('ct-collapsed'); colBtn.textContent = c ? '▶' : '▼'
-      })
-      node.appendChild(colBtn); node.appendChild(subBody)
-    }
-    return node
-  }
-
-  // 渲染每个轮次
-  turns.forEach(({ user, assistant }, idx) => {
-    const turnEl = document.createElement('div'); turnEl.className = 'ct-turn'
-    const turnN = idx + 1
-
-    // 用户行（剥掉工具块编码后若无文字则不渲染，避免空 — 行）
-    if (user) {
-      const userText = user.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim()
-      if (userText) {
-        const userRow = document.createElement('div'); userRow.className = 'ct-user-row'
-        const dot = document.createElement('div'); dot.className = 'ct-user-dot'
-        const textEl = document.createElement('span'); textEl.className = 'ct-user-text'
-        textEl.textContent = userText.slice(0, 120)
-        const tsEl = document.createElement('span'); tsEl.className = 'ct-user-ts'; tsEl.textContent = fmtTs(user.timestamp)
-        userRow.appendChild(dot); userRow.appendChild(textEl); userRow.appendChild(tsEl)
-        turnEl.appendChild(userRow)
-      }
-    }
-
-    // 助手卡片
-    if (assistant) {
-      const hasErrors = (assistant.toolCalls ?? []).some((c) => resultByToolId.get(c.id)?.isError)
-      const card = document.createElement('div'); card.className = `ct-assistant-card${hasErrors ? ' ct-failed' : ''}`
-
-      // 计算耗时
-      let durText = ''
-      if (assistant.timestamp > 0 && user && user.timestamp > 0) {
-        const diffMs = assistant.timestamp - user.timestamp
-        if (diffMs > 0) {
-          const s = diffMs / 1000
-          durText = s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`
+      items.push({ kind: 'assistant', msg: m, prevUserTs: lastUserTs })
+      // 工具调用作为子节点
+      for (const call of m.toolCalls ?? []) {
+        const result = resultByToolId.get(call.id)
+        items.push({ kind: 'tool', call, result, parentTs: m.timestamp })
+        // 子代理
+        for (const sm of sidechainByParentTool.get(call.id) ?? []) {
+          items.push({ kind: 'subagent', msg: sm, depth: 2 })
         }
       }
-      const tokText = fmtTokens(assistant)
-      const toolCount = assistant.toolCalls?.length ?? 0
+    }
+  }
 
-      const header = document.createElement('div'); header.className = 'ct-assistant-header'
-      const dot = document.createElement('div'); dot.className = 'ct-assistant-dot'
-      const label = document.createElement('span'); label.className = 'ct-assistant-label'; label.textContent = t('calltree_assistant')
-      const turnNum = document.createElement('span'); turnNum.className = 'ct-turn-num'; turnNum.textContent = `#${String(turnN)}`
-      header.appendChild(dot); header.appendChild(label); header.appendChild(turnNum)
-      if (toolCount > 0) {
-        const tc = document.createElement('span'); tc.className = 'ct-turn-num'
-        tc.textContent = t('calltree_tools_used', { n: toolCount })
-        header.appendChild(tc)
-      }
-      const tsEl = document.createElement('span'); tsEl.className = 'ct-assistant-ts'; tsEl.textContent = fmtTs(assistant.timestamp)
-      header.appendChild(tsEl)
-      if (durText) {
-        const dur = document.createElement('span'); dur.className = 'ct-msg-duration'; dur.textContent = durText
-        dur.title = `用时 ${durText}`; header.appendChild(dur)
-      }
-      if (tokText) {
-        const tok = document.createElement('span'); tok.className = 'ct-msg-tokens'; tok.textContent = tokText
-        header.appendChild(tok)
-      }
-      const badge = document.createElement('span')
-      badge.className = `ct-status-badge ${hasErrors ? 'ct-status-err' : 'ct-status-ok'}`
-      badge.textContent = hasErrors ? t('calltree_status_err') : t('calltree_status_ok')
-      header.appendChild(badge)
+  // 渲染每个节点
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    const isLast = i === items.length - 1
 
-      const body = document.createElement('div'); body.className = 'ct-assistant-body'
-
-      // 文本内容
-      const textParts = assistant.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim()
-      if (textParts) {
-        const textEl = document.createElement('div'); textEl.className = 'ct-msg-text'
-        textEl.textContent = textParts.slice(0, 400) + (textParts.length > 400 ? '…' : '')
-        body.appendChild(textEl)
-      }
-
-      // 工具调用节点
-      if (assistant.toolCalls && assistant.toolCalls.length > 0) {
-        const toolsSection = document.createElement('div'); toolsSection.className = 'ct-tools-section'
-        for (const call of assistant.toolCalls) toolsSection.appendChild(renderToolNode(call))
-        body.appendChild(toolsSection)
-      }
-
-      // 折叠
-      const colBtn = document.createElement('button'); colBtn.className = 'ct-collapse-btn'; colBtn.textContent = '▼'
-      colBtn.style.marginLeft = 'auto'
-      colBtn.addEventListener('click', () => {
-        const c = body.classList.toggle('ct-collapsed'); colBtn.textContent = c ? '▶' : '▼'
-      })
-      header.appendChild(colBtn)
-
-      card.appendChild(header)
-      if (body.children.length > 0) card.appendChild(body)
-      turnEl.appendChild(card)
+    if (item.kind === 'date') {
+      const divider = document.createElement('div')
+      divider.className = 'tl-date-divider'
+      divider.textContent = item.date
+      timeline.appendChild(divider)
+      continue
     }
 
-    calltreeArea.appendChild(turnEl)
-  })
+    if (item.kind === 'sys') {
+      const preview = item.msg.content.replace(/\s+/g, ' ').slice(0, 60)
+      const { root, body } = mkNode({
+        depth: 0,
+        dot: 'sys',
+        time: fmtTs(item.msg.timestamp),
+        label: `系统注入 ${String(item.idx)}/${String(item.total)}`,
+        content: preview + (item.msg.content.length > 60 ? '…' : ''),
+        meta: `${String(item.msg.content.length)} 字符`,
+        expandable: true,
+      })
+      if (body) {
+        // 点击展开全文
+        body.style.cursor = 'pointer'
+        let expanded = false
+        body.addEventListener('click', () => {
+          expanded = !expanded
+          body.textContent = expanded
+            ? item.msg.content.slice(0, 2000) + (item.msg.content.length > 2000 ? '\n…' : '')
+            : preview + (item.msg.content.length > 60 ? '…' : '')
+          body.classList.toggle('tl-body-expanded', expanded)
+        })
+      }
+      timeline.appendChild(root)
+      continue
+    }
+
+    if (item.kind === 'user') {
+      const text = stripTools(item.msg.content)
+      if (!text) continue
+      const { root } = mkNode({
+        depth: 0,
+        dot: 'user',
+        time: fmtTs(item.msg.timestamp),
+        label: '用户',
+        content: text.slice(0, 200) + (text.length > 200 ? '…' : ''),
+        isLast,
+      })
+      timeline.appendChild(root)
+      continue
+    }
+
+    if (item.kind === 'assistant') {
+      const m = item.msg
+      const dur = item.prevUserTs > 0 && m.timestamp > item.prevUserTs
+        ? fmtDurMs(m.timestamp - item.prevUserTs) : ''
+      const tok = fmtTok(m)
+      const meta = [dur, tok].filter(Boolean).join('  ')
+      const text = stripTools(m.content)
+      const hasErr = (m.toolCalls ?? []).some((c) => resultByToolId.get(c.id)?.isError)
+      const { root, body } = mkNode({
+        depth: 0,
+        dot: 'assistant',
+        time: fmtTs(m.timestamp),
+        label: '助手',
+        content: text ? text.slice(0, 200) + (text.length > 200 ? '…' : '') : undefined,
+        meta,
+        isLast,
+        isError: hasErr,
+      })
+      void body  // body unused here but kept for future expansion
+      timeline.appendChild(root)
+      continue
+    }
+
+    if (item.kind === 'tool') {
+      const { call, result } = item
+      const isErr = result?.isError ?? false
+      const icon = toolIcon(call.name)
+      const summary = call.summary.replace(call.name, '').trim()
+      const { root } = mkNode({
+        depth: 1,
+        dot: isErr ? 'err' : 'tool',
+        time: '',
+        label: `${icon} ${call.name}`,
+        labelCls: isErr ? 'tl-label-err' : 'tl-label-tool',
+        content: [summary, result?.summary ? `→ ${result.summary.slice(0, 100)}` : ''].filter(Boolean).join('\n'),
+        isError: isErr,
+        isLast,
+      })
+      timeline.appendChild(root)
+      continue
+    }
+
+    if (item.kind === 'subagent') {
+      const text = stripTools(item.msg.content).slice(0, 120)
+      const { root } = mkNode({
+        depth: 2,
+        dot: 'subagent',
+        time: fmtTs(item.msg.timestamp),
+        label: item.msg.type === 'assistant' ? '子代理' : '子代理结果',
+        content: text || undefined,
+        isLast,
+      })
+      timeline.appendChild(root)
+      continue
+    }
+  }
 }
 
 function switchRightPane(pane: 'messages' | 'calltree'): void {
