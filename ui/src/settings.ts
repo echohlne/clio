@@ -96,43 +96,50 @@ export function tagColor(tag: string): string {
 }
 
 export const PALETTE_PRESETS: Array<{ hue: number; name: string }> = [
-  { hue: 210, name: '蓝'   },
-  { hue: 155, name: '绿'   },
+  { hue:   5, name: '红'   },
   { hue:  45, name: '橙'   },
-  { hue: 320, name: '粉'   },
-  { hue: 270, name: '紫'   },
-  { hue:  10, name: '红'   },
+  { hue:  80, name: '黄'   },
+  { hue: 115, name: '黄绿' },
+  { hue: 155, name: '绿'   },
   { hue: 185, name: '青'   },
-  { hue:  85, name: '黄绿' },
-  { hue:  30, name: '琥珀' },
-  { hue: 340, name: '玫红' },
+  { hue: 210, name: '蓝'   },
+  { hue: 250, name: '靛蓝' },
+  { hue: 285, name: '紫'   },
+  { hue: 320, name: '粉'   },
 ]
 
 export function renderPaletteSwatches(onPaletteChanged: () => void): void {
   const container = document.getElementById('settings-palette')
   if (container === null) return
   container.innerHTML = ''
-  for (const preset of PALETTE_PRESETS) {
+
+  const addSwatch = (hue: number, label: string): void => {
     const btn = document.createElement('button')
     btn.className = 'palette-swatch'
     btn.type = 'button'
-    btn.title = preset.name
-    btn.style.background = `hsl(${String(preset.hue)},60%,45%)`
-    if (appSettings.tagPalette.includes(preset.hue)) btn.classList.add('active')
+    btn.title = label
+    btn.style.background = `hsl(${String(hue)},60%,45%)`
+    if (appSettings.tagPalette.includes(hue)) btn.classList.add('active')
     btn.addEventListener('click', () => {
-      const idx = appSettings.tagPalette.indexOf(preset.hue)
-      if (idx >= 0) {
-        if (appSettings.tagPalette.length <= 1) return
-        appSettings.tagPalette = appSettings.tagPalette.filter(h => h !== preset.hue)
-        btn.classList.remove('active')
+      if (appSettings.tagPalette.includes(hue)) {
+        if (appSettings.tagPalette.length <= 1) return   // 至少保留一种颜色
+        appSettings.tagPalette = appSettings.tagPalette.filter(h => h !== hue)
       } else {
-        appSettings.tagPalette = [...appSettings.tagPalette, preset.hue]
-        btn.classList.add('active')
+        appSettings.tagPalette = [...appSettings.tagPalette, hue]
       }
       saveSettings(appSettings)
       onPaletteChanged()
+      renderPaletteSwatches(onPaletteChanged)   // 重绘，保证激活态与调色板一致
     })
     container.appendChild(btn)
+  }
+
+  for (const preset of PALETTE_PRESETS) addSwatch(preset.hue, preset.name)
+
+  // 旧版调色板里已下线的色相：仍显示为可取消的色块，避免「已选却看不到」
+  const presetHues = new Set(PALETTE_PRESETS.map(p => p.hue))
+  for (const hue of appSettings.tagPalette) {
+    if (!presetHues.has(hue)) addSwatch(hue, `${String(hue)}°`)
   }
 }
 

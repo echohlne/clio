@@ -18,20 +18,21 @@
       --bg-alt:    #21212e;
       --bg-input:  #272734;
       --bg-hover:  #2d2d3e;
-      --bg-select: #1e2240;
+      --bg-select: #242b52;
       --bg-code:   #161620;
       --bg-msg-user:  #1a1d35;
       --bg-msg-asst:  #1c1c26;
-      --border:    #2e2e3c;
-      --border-mid:#38384a;
-      --border-sub:#48485a;
+      --border:    #323242;
+      --border-mid:#424258;
+      --border-sub:#4e4e66;
       --text:      #e2e2f0;
-      --text-dim:  #9296a6;
-      --text-sub:  #7d8194;
+      --text-dim:  #9ba0b3;
+      --text-sub:  #8d92a6;
       --text-muted:#c3c6d4;
       --accent:    #6366f1;
       --sel:       #4493f8;
       --accent-on: #0f0f14;
+      --on-accent: #ffffff;
       --green:     #4ade80;
       --red:       #f87171;
       --orange:    #d29922;
@@ -56,12 +57,13 @@
       --border-mid:#b4b8c6;
       --border-sub:#8c959f;
       --text:      #1e2230;
-      --text-dim:  #636c76;
-      --text-sub:  #6e7781;
+      --text-dim:  #545c68;
+      --text-sub:  #616976;
       --text-muted:#424a53;
       --accent:    #4f46e5;
       --sel:       #0969da;
       --accent-on: #ffffff;
+      --on-accent: #ffffff;
       --green:     #1a7f37;
       --red:       #cf222e;
       --orange:    #953800;
@@ -567,8 +569,8 @@
       border-radius: 8px;
     }
     .msg.user .msg-body-wrap {
-      background: color-mix(in srgb, var(--accent) 7%, transparent);
-      border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      background: color-mix(in srgb, var(--accent) 11%, transparent);
+      border-left: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
     }
     .msg.assistant .msg-body-wrap {
       background: var(--bg-alt);
@@ -1007,22 +1009,23 @@
     }
     .sidebar-icon-btn:hover { background: var(--bg-hover); color: var(--text); }
     .sidebar-header-spacer { flex: 1; }
-    /* 覆盖旧 #session-count 的外容器样式 → 现为数字徽章 */
+    /* 覆盖旧 #session-count 的外容器样式 → 现为数字徽章（强调色描边 + 亮字，避免糊成灰点）*/
     #session-count {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      padding: 0 7px;
-      min-width: 22px;
-      height: 18px;
+      padding: 0 8px;
+      min-width: 24px;
+      height: 20px;
       font-size: 0.8rem;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: 0;
       text-transform: none;
-      color: var(--text-sub);
-      background: var(--bg-hover);
-      border-bottom: none;
+      color: var(--text);
+      background: color-mix(in srgb, var(--accent) 24%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
       border-radius: 10px;
       font-variant-numeric: tabular-nums;
     }
@@ -1825,31 +1828,32 @@
     }
     .settings-select:hover { border-color: var(--border-sub); }
     .settings-select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
+    /* 标签色块：整数尺寸网格，不做 scale（缩放后的小圆在 WebView 里边缘发锯齿），
+       全部色块保持原色（压暗会让相邻色相糊成一片），激活态只用外环表示；
+       行距 12px 保证相邻外环互不压盖 */
     .palette-swatches {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      align-items: center;
-      max-width: 170px;
-      padding: 2px 0;
+      display: grid;
+      grid-template-columns: repeat(5, 22px);
+      gap: 12px;
+      padding: 4px 4px 6px;
     }
     .palette-swatch {
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
       border-radius: 50%;
       cursor: pointer;
-      border: 2px solid transparent;
+      border: none;
       outline: none;
       padding: 0;
-      opacity: 0.3;
-      transition: transform 0.1s, opacity 0.1s, box-shadow 0.1s;
+      margin: 0;
+      -webkit-appearance: none;
+      appearance: none;
+      transition: box-shadow 0.12s, filter 0.12s;
     }
-    .palette-swatch:hover { opacity: 0.75; transform: scale(1.12); }
-    .palette-swatch.active {
-      opacity: 1;
-      transform: scale(1.15);
-      box-shadow: 0 0 0 2px var(--bg-input), 0 0 0 4px var(--accent);
-    }
+    .palette-swatch:hover { filter: brightness(1.15); box-shadow: 0 0 0 2px var(--bg-alt), 0 0 0 3px var(--border-sub); }
+    .palette-swatch.active { box-shadow: 0 0 0 2px var(--bg-alt), 0 0 0 4px var(--text-dim); }
+    .palette-swatch.active:hover { filter: brightness(1.15); box-shadow: 0 0 0 2px var(--bg-alt), 0 0 0 4px var(--text); }
+    .palette-swatch:focus-visible { outline: 2px solid var(--sel); outline-offset: 5px; }
     .palette-hint {
       font-size: 0.85rem;
       color: var(--text-sub);
@@ -1945,28 +1949,29 @@
     }
     .sh-chip {
       display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 8px;
-      border-radius: 999px; background: var(--bg-alt); border: 1px solid var(--border);
+      border-radius: 999px; background: var(--bg-alt); border: 1px solid var(--border-mid);
       font-size: 0.76rem; white-space: nowrap;
     }
     .sh-chip-k { color: var(--text-sub); }
     .sh-chip-v { color: var(--text-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
     .sh-chip.tok .sh-chip-v { color: var(--sel); }
 
-    /* 视图切换：分段控件（并入会话头右侧）*/
+    /* 视图切换：分段控件（并入会话头右侧）。激活段用强调色实底，一眼可辨 */
     #view-mode-bar {
-      display: none; align-items: center; gap: 2px; padding: 2px; height: 26px;
-      background: var(--bg-input); border: 1px solid var(--border); border-radius: 7px; flex-shrink: 0;
+      display: none; align-items: center; gap: 2px; padding: 3px; height: 30px;
+      background: var(--bg-input); border: 1px solid var(--border-mid); border-radius: 9px; flex-shrink: 0;
     }
     #view-mode-bar.visible { display: inline-flex; }
     #view-mode-bar .view-tab {
-      height: 20px; padding: 0 11px; font-size: 0.8rem; border: none; border-bottom: none;
-      border-radius: 5px; color: var(--text-dim); background: transparent;
+      height: 22px; padding: 0 13px; font-size: 0.82rem; font-weight: 600; border: none; border-bottom: none;
+      border-radius: 6px; color: var(--text-dim); background: transparent; cursor: pointer;
       transition: background 0.12s, color 0.12s;
     }
-    #view-mode-bar .view-tab:hover { color: var(--text); }
+    #view-mode-bar .view-tab:hover { color: var(--text); background: var(--bg-hover); }
     #view-mode-bar .view-tab.active {
-      color: var(--text); background: var(--bg-alt); box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+      color: var(--on-accent); background: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,0.28);
     }
+    #view-mode-bar .view-tab.active:hover { background: var(--accent); }
 
     /* ── 侧栏会话列表 ── */
     #sidebar { width: 292px; }
@@ -1978,7 +1983,7 @@
       backdrop-filter: blur(4px);
     }
     .session-item { padding: 7px 10px 8px 9px; margin: 1px 6px; border-radius: 7px; }
-    .session-item.selected { background: color-mix(in srgb, var(--sel) 14%, transparent); }
+    .session-item.selected { background: color-mix(in srgb, var(--sel) 20%, transparent); }
     .session-title { font-size: 0.96rem; }
     .session-sub { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; min-width: 0; }
     .session-sub .session-cwd { flex: 1 1 auto; min-width: 0; margin-top: 0; font-size: 0.78rem; }
