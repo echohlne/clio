@@ -13,25 +13,31 @@ pub struct LocalStorage;
 impl Storage for LocalStorage {
     async fn read_lines(&self, path: &Path) -> Result<Vec<String>> {
         use std::io::BufRead;
-        let file = std::fs::File::open(path)
-            .with_context(|| format!("open {}", path.display()))?;
+        let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
         let reader = std::io::BufReader::new(file);
-        Ok(reader.lines().filter_map(|l| l.ok()).collect())
+        let mut lines = Vec::new();
+        for line in reader.lines() {
+            match line {
+                Ok(l) => lines.push(l),
+                // 非法 UTF-8 的单行跳过；真正的读取错误则停止，
+                // 否则 Lines 在出错后会持续产出 Err，filter_map 会永远循环
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => continue,
+                Err(_) => break,
+            }
+        }
+        Ok(lines)
     }
 
     async fn write_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         // 原子写入：先写临时文件再 rename，避免写入中途崩溃产生残破文件
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, content)
-            .with_context(|| format!("write tmp {}", tmp.display()))?;
-        std::fs::rename(&tmp, path)
-            .with_context(|| format!("rename tmp → {}", path.display()))?;
+        std::fs::write(&tmp, content).with_context(|| format!("write tmp {}", tmp.display()))?;
+        std::fs::rename(&tmp, path).with_context(|| format!("rename tmp → {}", path.display()))?;
         Ok(())
     }
 
     async fn read_file(&self, path: &Path) -> Result<Vec<u8>> {
-        std::fs::read(path)
-            .with_context(|| format!("read {}", path.display()))
+        std::fs::read(path).with_context(|| format!("read {}", path.display()))
     }
 
     async fn exists(&self, path: &Path) -> bool {
@@ -40,8 +46,8 @@ impl Storage for LocalStorage {
 
     async fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
         let mut entries = Vec::new();
-        for entry in std::fs::read_dir(path)
-            .with_context(|| format!("read_dir {}", path.display()))?
+        for entry in
+            std::fs::read_dir(path).with_context(|| format!("read_dir {}", path.display()))?
         {
             let entry = entry?;
             entries.push(entry.path());
@@ -50,8 +56,8 @@ impl Storage for LocalStorage {
     }
 
     async fn file_meta(&self, path: &Path) -> Result<FileMeta> {
-        let meta = std::fs::metadata(path)
-            .with_context(|| format!("metadata {}", path.display()))?;
+        let meta =
+            std::fs::metadata(path).with_context(|| format!("metadata {}", path.display()))?;
         let modified_ms = meta
             .modified()
             .ok()

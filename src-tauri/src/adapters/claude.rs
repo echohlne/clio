@@ -12,11 +12,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use chrono;
 use async_trait::async_trait;
+use chrono;
 use serde::Deserialize;
 
-use crate::core::model::{Message, MessagePage, SearchHit, Session, TokenUsage, ToolCallInfo, ToolResultInfo};
+use crate::core::model::{
+    Message, MessagePage, SearchHit, Session, TokenUsage, ToolCallInfo, ToolResultInfo,
+};
 use crate::core::store::{ListOpts, SessionStore};
 use crate::storage::Storage;
 
@@ -39,8 +41,8 @@ impl ClaudeAdapter {
             return Err(anyhow::anyhow!("invalid session id"));
         }
         let root = self.projects_root();
-        for dir_entry in std::fs::read_dir(&root)
-            .with_context(|| format!("read_dir {}", root.display()))?
+        for dir_entry in
+            std::fs::read_dir(&root).with_context(|| format!("read_dir {}", root.display()))?
         {
             let dir = dir_entry?.path();
             let candidate = dir.join(format!("{}.jsonl", native_id));
@@ -147,13 +149,16 @@ fn extract_content_and_tools(
                         }
                     }
                     "tool_use" | "tool_result" => {
-                        let name = item
-                            .get("name")
-                            .and_then(|n| n.as_str())
-                            .unwrap_or("tool");
+                        let name = item.get("name").and_then(|n| n.as_str()).unwrap_or("tool");
                         let payload = match block_type {
-                            "tool_use" => item.get("input").cloned().unwrap_or(serde_json::Value::Null),
-                            _ => item.get("content").cloned().unwrap_or(serde_json::Value::Null),
+                            "tool_use" => item
+                                .get("input")
+                                .cloned()
+                                .unwrap_or(serde_json::Value::Null),
+                            _ => item
+                                .get("content")
+                                .cloned()
+                                .unwrap_or(serde_json::Value::Null),
                         };
                         if block_type == "tool_use" {
                             out.push_str(&format!("⟪tool:{}⟫{}⟪/tool⟫", name, payload));
@@ -163,7 +168,11 @@ fn extract_content_and_tools(
                             out.push_str(&format!("⟪result⟫{}⟪/result⟫", payload));
                         }
                         if block_type == "tool_use" {
-                            let id = item.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
+                            let id = item
+                                .get("id")
+                                .and_then(|i| i.as_str())
+                                .unwrap_or("")
+                                .to_string();
                             tool_calls.push(ToolCallInfo {
                                 summary: tool_call_summary(name, &payload),
                                 name: name.to_string(),
@@ -175,7 +184,10 @@ fn extract_content_and_tools(
                                 .and_then(|i| i.as_str())
                                 .unwrap_or("")
                                 .to_string();
-                            let is_error = item.get("is_error").and_then(|e| e.as_bool()).unwrap_or(false);
+                            let is_error = item
+                                .get("is_error")
+                                .and_then(|e| e.as_bool())
+                                .unwrap_or(false);
                             let summary_src = match &payload {
                                 serde_json::Value::String(s) => s.clone(),
                                 serde_json::Value::Array(a) => a
@@ -209,7 +221,9 @@ fn extract_text(content: &serde_json::Value) -> String {
             .iter()
             .filter_map(|item| {
                 if item.get("type").and_then(|t| t.as_str()) == Some("text") {
-                    item.get("text").and_then(|t| t.as_str()).map(|s| s.to_string())
+                    item.get("text")
+                        .and_then(|t| t.as_str())
+                        .map(|s| s.to_string())
                 } else {
                     None
                 }
@@ -228,16 +242,22 @@ fn encode_cursor(offset: usize) -> String {
 
 fn decode_cursor(cursor: &str) -> Option<usize> {
     use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(cursor).ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(cursor)
+        .ok()?;
     let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    json.get("offset").and_then(|o| o.as_u64()).map(|n| n as usize)
+    json.get("offset")
+        .and_then(|o| o.as_u64())
+        .map(|n| n as usize)
 }
 
 fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
     let mut messages = Vec::new();
     for line in lines {
         let line = line.trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
         let entry: RawEntry = match serde_json::from_str(line) {
             Ok(e) => e,
             Err(_) => continue,
@@ -253,7 +273,9 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
                 None => continue,
             };
             let (content, tool_calls, tool_results) = extract_content_and_tools(content_val);
-            if content.is_empty() && tool_calls.is_empty() && tool_results.is_empty() { continue; }
+            if content.is_empty() && tool_calls.is_empty() && tool_results.is_empty() {
+                continue;
+            }
 
             let origin = entry.entry_type.as_deref().and_then(|t| match t {
                 "sidechain" => Some("sidechain".to_string()),
@@ -262,17 +284,26 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
 
             let mut extra = HashMap::new();
             if let Some(u) = &msg.usage {
-                extra.insert("tokenUsage".to_string(), serde_json::json!({
-                    "inputTokens": u.input_tokens,
-                    "outputTokens": u.output_tokens,
-                    "cacheReadTokens": u.cache_read_input_tokens,
-                    "cacheCreationTokens": u.cache_creation_input_tokens,
-                }));
+                extra.insert(
+                    "tokenUsage".to_string(),
+                    serde_json::json!({
+                        "inputTokens": u.input_tokens,
+                        "outputTokens": u.output_tokens,
+                        "cacheReadTokens": u.cache_read_input_tokens,
+                        "cacheCreationTokens": u.cache_creation_input_tokens,
+                    }),
+                );
             }
 
             messages.push(Message {
-                id: entry.uuid.clone().unwrap_or_else(|| format!("auto-{}", messages.len())),
-                session_id: entry.session_id.clone().unwrap_or_else(|| session_id.to_string()),
+                id: entry
+                    .uuid
+                    .clone()
+                    .unwrap_or_else(|| format!("auto-{}", messages.len())),
+                session_id: entry
+                    .session_id
+                    .clone()
+                    .unwrap_or_else(|| session_id.to_string()),
                 msg_type: msg_type.to_string(),
                 content,
                 parent_tool_use_id: entry.parent_tool_use_id.clone(),
@@ -293,24 +324,34 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
 
 #[async_trait]
 impl SessionStore for ClaudeAdapter {
-    fn source(&self) -> &'static str { "claude" }
+    fn source(&self) -> &'static str {
+        "claude"
+    }
 
     async fn list_sessions(&self, opts: &ListOpts) -> Result<Vec<Session>> {
         let root = self.projects_root();
         let mut sessions = Vec::new();
 
-        for dir_res in std::fs::read_dir(&root)
-            .with_context(|| format!("read_dir {}", root.display()))?
+        for dir_res in
+            std::fs::read_dir(&root).with_context(|| format!("read_dir {}", root.display()))?
         {
             let dir = dir_res?.path();
-            if !dir.is_dir() { continue; }
+            if !dir.is_dir() {
+                continue;
+            }
             for file_res in std::fs::read_dir(&dir)? {
                 let path = file_res?.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("jsonl") { continue; }
+                if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    continue;
+                }
 
                 if let Ok(session) = self.read_summary(&path).await {
-                    if !opts.include_archived && session.archived { continue; }
-                    if opts.human_only && !session.is_human_initiated { continue; }
+                    if !opts.include_archived && session.archived {
+                        continue;
+                    }
+                    if opts.human_only && !session.is_human_initiated {
+                        continue;
+                    }
                     if let Some(q) = &opts.search {
                         let q = q.to_lowercase();
                         let hay = format!(
@@ -319,15 +360,18 @@ impl SessionStore for ClaudeAdapter {
                             session.first_prompt.as_deref().unwrap_or(""),
                             session.custom_title.as_deref().unwrap_or(""),
                             session.tags.join(" "),
-                        ).to_lowercase();
-                        if !hay.contains(&q) { continue; }
+                        )
+                        .to_lowercase();
+                        if !hay.contains(&q) {
+                            continue;
+                        }
                     }
                     sessions.push(session);
                 }
             }
         }
 
-        sessions.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+        sessions.sort_by_key(|s| std::cmp::Reverse(s.last_modified));
         Ok(sessions)
     }
 
@@ -350,7 +394,11 @@ impl SessionStore for ClaudeAdapter {
         let slice: Vec<Message> = all.into_iter().skip(offset).take(page_size).collect();
         let has_more = offset + slice.len() < total;
         Ok(MessagePage {
-            cursor: if has_more { Some(encode_cursor(offset + slice.len())) } else { None },
+            cursor: if has_more {
+                Some(encode_cursor(offset + slice.len()))
+            } else {
+                None
+            },
             has_more,
             total_count: Some(total),
             messages: slice,
@@ -362,7 +410,7 @@ impl SessionStore for ClaudeAdapter {
         let lines = self.storage.read_lines(&path).await?;
         let all = parse_messages(&lines, native_id);
         let total = all.len();
-        let start = if total > count { total - count } else { 0 };
+        let start = total.saturating_sub(count);
         Ok(MessagePage {
             cursor: None,
             has_more: start > 0,
@@ -377,7 +425,8 @@ impl SessionStore for ClaudeAdapter {
         let mut usage = TokenUsage::default();
         for line in &lines {
             let entry: RawEntry = match serde_json::from_str(line) {
-                Ok(e) => e, Err(_) => continue,
+                Ok(e) => e,
+                Err(_) => continue,
             };
             if let Some(msg) = &entry.message {
                 if let Some(u) = &msg.usage {
@@ -397,16 +446,30 @@ impl SessionStore for ClaudeAdapter {
         let mut hits = Vec::new();
 
         'outer: for dir_res in std::fs::read_dir(&root).into_iter().flatten() {
-            let dir = match dir_res { Ok(d) => d.path(), Err(_) => continue };
-            if !dir.is_dir() { continue; }
+            let dir = match dir_res {
+                Ok(d) => d.path(),
+                Err(_) => continue,
+            };
+            if !dir.is_dir() {
+                continue;
+            }
             // 目录级读取失败（权限等）降级为跳过，不让全局搜索整体失败
             for file_res in std::fs::read_dir(&dir).into_iter().flatten() {
-                let path = match file_res { Ok(f) => f.path(), Err(_) => continue };
-                if path.extension().and_then(|e| e.to_str()) != Some("jsonl") { continue; }
-                let native_id = path.file_stem()
-                    .and_then(|s| s.to_str()).unwrap_or("").to_string();
+                let path = match file_res {
+                    Ok(f) => f.path(),
+                    Err(_) => continue,
+                };
+                if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    continue;
+                }
+                let native_id = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string();
                 let lines = match self.storage.read_lines(&path).await {
-                    Ok(l) => l, Err(_) => continue,
+                    Ok(l) => l,
+                    Err(_) => continue,
                 };
                 for line in &lines {
                     if line.to_lowercase().contains(&q) {
@@ -415,7 +478,9 @@ impl SessionStore for ClaudeAdapter {
                             session_id: native_id.clone(),
                             snippet: line.chars().take(200).collect(),
                         });
-                        if hits.len() >= limit { break 'outer; }
+                        if hits.len() >= limit {
+                            break 'outer;
+                        }
                     }
                 }
             }
@@ -450,8 +515,11 @@ impl SessionStore for ClaudeAdapter {
 impl ClaudeAdapter {
     async fn read_summary(&self, path: &std::path::Path) -> Result<Session> {
         let meta = self.storage.file_meta(path).await?;
-        let native_id = path.file_stem()
-            .and_then(|s| s.to_str()).unwrap_or("").to_string();
+        let native_id = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
         let lines = self.storage.read_lines(path).await?;
 
         let mut cwd = String::new();
@@ -462,10 +530,13 @@ impl ClaudeAdapter {
 
         for line in &lines {
             let entry: RawEntry = match serde_json::from_str(line) {
-                Ok(e) => e, Err(_) => continue,
+                Ok(e) => e,
+                Err(_) => continue,
             };
             if cwd.is_empty() {
-                if let Some(c) = &entry.cwd { cwd = c.clone(); }
+                if let Some(c) = &entry.cwd {
+                    cwd = c.clone();
+                }
             }
             if git_branch.is_none() {
                 git_branch = entry.git_branch.clone();
@@ -478,7 +549,10 @@ impl ClaudeAdapter {
                     if msg.role.as_deref() == Some("user") {
                         if let Some(c) = &msg.content {
                             let text = extract_text(c);
-                            if !text.is_empty() && !text.starts_with("⟪") && !text.contains("tool_result") {
+                            if !text.is_empty()
+                                && !text.starts_with("⟪")
+                                && !text.contains("tool_result")
+                            {
                                 first_prompt = Some(text.chars().take(200).collect());
                             }
                         }
@@ -489,7 +563,9 @@ impl ClaudeAdapter {
             // SDK/子代理/API 会话没有这两个标记 —— 首条 user 文本不再作为兜底信号，
             // 因为子代理会话同样含 user 角色文本，兜底会把所有会话都判成人类发起。
             if let Some(ps) = &entry.prompt_source {
-                if ps == "typed" || ps == "user" { is_human_initiated = true; }
+                if ps == "typed" || ps == "user" {
+                    is_human_initiated = true;
+                }
             }
             if entry.origin.as_ref().and_then(|o| o.kind.as_deref()) == Some("human") {
                 is_human_initiated = true;
@@ -520,7 +596,11 @@ impl ClaudeAdapter {
             cwd,
             first_prompt,
             last_modified: meta.modified_ms,
-            created_at: if created_at == 0 { meta.modified_ms } else { created_at },
+            created_at: if created_at == 0 {
+                meta.modified_ms
+            } else {
+                created_at
+            },
             archived,
             tags,
             custom_title,
@@ -530,16 +610,30 @@ impl ClaudeAdapter {
         })
     }
 
-    async fn read_sidecar_meta(&self, native_id: &str) -> Result<(bool, Vec<String>, Option<String>)> {
+    async fn read_sidecar_meta(
+        &self,
+        native_id: &str,
+    ) -> Result<(bool, Vec<String>, Option<String>)> {
         let path = self.sidecar_path(native_id)?;
-        if !self.storage.exists(&path).await { return Ok((false, vec![], None)); }
+        if !self.storage.exists(&path).await {
+            return Ok((false, vec![], None));
+        }
         let bytes = self.storage.read_file(&path).await?;
         let v: serde_json::Value = serde_json::from_slice(&bytes)?;
         let archived = v.get("archived").and_then(|a| a.as_bool()).unwrap_or(false);
-        let tags = v.get("tags").and_then(|t| t.as_array())
-            .map(|arr| arr.iter().filter_map(|t| t.as_str().map(|s| s.to_string())).collect())
+        let tags = v
+            .get("tags")
+            .and_then(|t| t.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|t| t.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
             .unwrap_or_default();
-        let custom_title = v.get("customTitle").and_then(|t| t.as_str()).map(|s| s.to_string());
+        let custom_title = v
+            .get("customTitle")
+            .and_then(|t| t.as_str())
+            .map(|s| s.to_string());
         Ok((archived, tags, custom_title))
     }
 }
@@ -561,7 +655,11 @@ fn uuid_v4() -> String {
         .unwrap_or(0);
     let pid = std::process::id() as u64;
     let x = ms ^ (pid << 32) ^ rand_seed();
-    format!("{:016x}{:016x}", x, x.rotate_left(29) ^ 0x9e37_79b9_7f4a_7c15)
+    format!(
+        "{:016x}{:016x}",
+        x,
+        x.rotate_left(29) ^ 0x9e37_79b9_7f4a_7c15
+    )
 }
 
 fn rand_seed() -> u64 {

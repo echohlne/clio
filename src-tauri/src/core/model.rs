@@ -13,7 +13,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-fn skip_bool(b: &bool) -> bool { !*b }
+fn skip_bool(b: &bool) -> bool {
+    !*b
+}
 
 // ── 工具调用结构（调用树用）─────────────────────────────────────────────────
 
@@ -53,8 +55,8 @@ pub struct Session {
     pub cwd: String,
     /// 首条用户输入（列表预览用）
     pub first_prompt: Option<String>,
-    pub last_modified: u64,   // Unix ms
-    pub created_at: u64,      // Unix ms
+    pub last_modified: u64, // Unix ms
+    pub created_at: u64,    // Unix ms
     pub archived: bool,
     pub tags: Vec<String>,
     pub custom_title: Option<String>,
@@ -87,7 +89,11 @@ pub struct Message {
     /// 来源标识（injected-context / sidechain 等）
     pub origin: Option<String>,
     /// 父消息 uuid（对话树回溯链）
-    #[serde(rename = "parentUuid", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "parentUuid",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub parent_uuid: Option<String>,
     /// 子代理/侧链消息标记
     #[serde(default, skip_serializing_if = "skip_bool")]

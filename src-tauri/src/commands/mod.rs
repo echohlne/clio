@@ -52,7 +52,11 @@ pub async fn list_sessions(
         search,
         human_only: human_only.unwrap_or(false),
     };
-    let sessions = state.store.list_sessions(&opts).await.map_err(|e| e.to_string())?;
+    let sessions = state
+        .store
+        .list_sessions(&opts)
+        .await
+        .map_err(|e| e.to_string())?;
     let total = sessions.len();
     Ok(serde_json::json!({ "sessions": sessions, "total": total }))
 }
@@ -62,7 +66,11 @@ pub async fn get_session(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<Session, String> {
-    state.store.get_session(&session_id).await.map_err(|e| e.to_string())
+    state
+        .store
+        .get_session(&session_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -72,7 +80,8 @@ pub async fn get_messages(
     cursor: Option<String>,
     page_size: Option<usize>,
 ) -> Result<MessagePage, String> {
-    state.store
+    state
+        .store
         .get_messages(&session_id, cursor.as_deref(), page_size.unwrap_or(50))
         .await
         .map_err(|e| e.to_string())
@@ -84,7 +93,8 @@ pub async fn get_last_messages(
     session_id: String,
     count: Option<usize>,
 ) -> Result<MessagePage, String> {
-    state.store
+    state
+        .store
         .get_last_messages(&session_id, count.unwrap_or(200))
         .await
         .map_err(|e| e.to_string())
@@ -95,7 +105,11 @@ pub async fn get_usage(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<TokenUsage, String> {
-    state.store.get_usage(&session_id).await.map_err(|e| e.to_string())
+    state
+        .store
+        .get_usage(&session_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -104,7 +118,11 @@ pub async fn search_messages(
     query: String,
     limit: Option<usize>,
 ) -> Result<serde_json::Value, String> {
-    let hits = state.store.search(&query, limit.unwrap_or(30)).await.map_err(|e| e.to_string())?;
+    let hits = state
+        .store
+        .search(&query, limit.unwrap_or(30))
+        .await
+        .map_err(|e| e.to_string())?;
     // 对齐 list_sessions 的返回形状：前端统一读 { hits }
     Ok(serde_json::json!({ "hits": hits }))
 }
@@ -120,7 +138,11 @@ pub async fn get_session_raw(
         .store
         .session_file_path(&session_id)
         .map_err(|e| e.to_string())?;
-    let bytes = state.storage.read_file(&path).await.map_err(|e| e.to_string())?;
+    let bytes = state
+        .storage
+        .read_file(&path)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
@@ -128,9 +150,16 @@ pub async fn get_session_raw(
 
 /// 会话 id → 文件名安全前缀（uuid 截前 8 位；非 uuid 时整体清洗）
 fn export_stem(session_id: &str) -> String {
-    let cleaned: String = session_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let cleaned: String = session_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
     let stem: String = cleaned.chars().take(8).collect();
-    if stem.is_empty() { "session".to_string() } else { stem }
+    if stem.is_empty() {
+        "session".to_string()
+    } else {
+        stem
+    }
 }
 
 fn downloads_dir() -> Result<std::path::PathBuf, String> {
@@ -158,7 +187,11 @@ pub async fn export_session_jsonl(
         .store
         .session_file_path(&session_id)
         .map_err(|e| e.to_string())?;
-    let bytes = state.storage.read_file(&src).await.map_err(|e| e.to_string())?;
+    let bytes = state
+        .storage
+        .read_file(&src)
+        .await
+        .map_err(|e| e.to_string())?;
     let path = downloads_dir()?.join(format!("clio-{}.jsonl", export_stem(&session_id)));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "ok": true, "path": path.display().to_string() }))
@@ -183,9 +216,10 @@ pub async fn tag_session(
     tag: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let val = match tag {
-        Some(t) if !t.is_empty() => serde_json::json!(
-            t.split(',').map(|s| s.trim().to_string()).collect::<Vec<_>>()
-        ),
+        Some(t) if !t.is_empty() => serde_json::json!(t
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .collect::<Vec<_>>()),
         _ => serde_json::Value::Null,
     };
     write_sidecar_field(&state, &session_id, "tags", val).await?;
@@ -208,14 +242,20 @@ async fn write_sidecar_field(
     field: &str,
     value: serde_json::Value,
 ) -> Result<(), String> {
-    let path = state.store.sidecar_path(native_id).map_err(|e| e.to_string())?;
-    let mut obj: serde_json::Map<String, serde_json::Value> =
-        if state.storage.exists(&path).await {
-            let bytes = state.storage.read_file(&path).await.map_err(|e| e.to_string())?;
-            serde_json::from_slice(&bytes).unwrap_or_default()
-        } else {
-            serde_json::Map::new()
-        };
+    let path = state
+        .store
+        .sidecar_path(native_id)
+        .map_err(|e| e.to_string())?;
+    let mut obj: serde_json::Map<String, serde_json::Value> = if state.storage.exists(&path).await {
+        let bytes = state
+            .storage
+            .read_file(&path)
+            .await
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice(&bytes).unwrap_or_default()
+    } else {
+        serde_json::Map::new()
+    };
     if value.is_null() {
         obj.remove(field);
     } else {
@@ -225,7 +265,11 @@ async fn write_sidecar_field(
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let content = serde_json::to_vec_pretty(&obj).map_err(|e| e.to_string())?;
-    state.storage.write_file(&path, &content).await.map_err(|e| e.to_string())?;
+    state
+        .storage
+        .write_file(&path, &content)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -236,7 +280,11 @@ pub async fn fork_session(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<serde_json::Value, String> {
-    let new_id = state.store.fork(&session_id).await.map_err(|e| e.to_string())?;
+    let new_id = state
+        .store
+        .fork(&session_id)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "sessionId": new_id }))
 }
 
@@ -275,12 +323,26 @@ pub fn claude_get_path(state: State<'_, AppState>) -> Result<Option<String>, Str
     // 3. 常见安装位置（npm 全局 / volta / fnm / native installer）
     let home = state.storage.home_dir();
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(appdata) = std::env::var("APPDATA").ok() {
-        candidates.push(std::path::PathBuf::from(&appdata).join("npm").join("claude.cmd"));
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(&appdata)
+                .join("npm")
+                .join("claude.cmd"),
+        );
     }
-    if let Some(local) = std::env::var("LOCALAPPDATA").ok() {
-        candidates.push(std::path::PathBuf::from(&local).join("volta").join("bin").join("claude.exe"));
-        candidates.push(std::path::PathBuf::from(&local).join("Programs").join("claude").join("claude.exe"));
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(&local)
+                .join("volta")
+                .join("bin")
+                .join("claude.exe"),
+        );
+        candidates.push(
+            std::path::PathBuf::from(&local)
+                .join("Programs")
+                .join("claude")
+                .join("claude.exe"),
+        );
     }
     candidates.push(home.join(".volta").join("bin").join("claude.exe"));
     candidates.push(home.join(".local").join("bin").join("claude"));
@@ -295,7 +357,10 @@ pub fn claude_get_path(state: State<'_, AppState>) -> Result<Option<String>, Str
 
 /// 保存/清除用户手动指定的 claude 路径（空字符串 = 清除，恢复自动探测）
 #[tauri::command]
-pub fn claude_set_path(state: State<'_, AppState>, path: String) -> Result<serde_json::Value, String> {
+pub fn claude_set_path(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<serde_json::Value, String> {
     let p = path.trim().to_string();
     if !p.is_empty() && !std::path::Path::new(&p).exists() {
         return Err(format!("文件不存在: {}", p));
@@ -320,11 +385,10 @@ pub fn open_path(dir_path: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-pub fn resume_command(
-    state: State<'_, AppState>,
-    session_id: String,
-) -> String {
-    state.store.resume_command(&session_id)
+pub fn resume_command(state: State<'_, AppState>, session_id: String) -> String {
+    state
+        .store
+        .resume_command(&session_id)
         .unwrap_or_else(|| format!("# {} does not support resume", state.store.source()))
 }
 
@@ -334,7 +398,9 @@ pub fn open_in_terminal(
     session_id: String,
     cwd: String,
 ) -> Result<serde_json::Value, String> {
-    let cmd = state.store.resume_command(&session_id)
+    let cmd = state
+        .store
+        .resume_command(&session_id)
         .ok_or_else(|| "this adapter does not support terminal resume".to_string())?;
     std::process::Command::new("cmd.exe")
         .args(["/c", "start", "cmd", "/k", &cmd])
