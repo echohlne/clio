@@ -1,5 +1,7 @@
 # clio
 
+**[English](README.en.md)** | 简体中文
+
 **Claude Code 会话浏览器** — 本地 Claude Code 对话记录的只读桌面查看器。
 
 读取 `~/.claude/projects/` 下的 JSONL 文件，让你完整浏览历史会话、调用链路、Token 消耗。
@@ -38,7 +40,7 @@
 git clone https://github.com/echohlne/clio.git
 cd clio
 npm install
-npm run dev        # 开发模式（Vite 端口 3080）
+npm run dev          # 开发模式（Vite 端口 3080）
 npm run tauri build  # 生产构建 → src-tauri/target/release/bundle/
 ```
 
