@@ -12,17 +12,53 @@ If you work with Claude Code daily, your sessions pile up as hundreds of JSONL f
 
 ## Features
 
-- **Session list** — full-text search, origin filter (user-initiated only / all); each row shows git branch, token count, message count, and last-active time
+### Session list
+
+The sidebar groups sessions by **last activity** (today / yesterday / this week / this month / older). Each row is two lines — title + relative time, working directory + start time — followed by git branch, tags, and an origin badge (`API` marks sessions that were not started by a human). Sessions modified within the last 60 seconds show a pulsing dot.
+
+- The search box filters by name / directory, and can also full-text search session content; matching sessions show a content snippet
+- The Session menu switches between **user-initiated only / all** and toggles **show archived**
+- Context menu: open the working directory in Explorer, resume in a terminal, copy session ID / resume command, rename, tag, fork, archive, export
+- Open several sessions in tabs and switch with `Ctrl+Shift+←/→`
+
+### Message view
+
+- Markdown rendered as written (tables, quotes, lists); code blocks are syntax highlighted with one-click copy
+- Every message shows the full timestamp (year-month-day hh:mm:ss); hovering reveals Copy / Collapse, and a collapsed message keeps a one-line summary so you can skim
+- **Clean / Full** view modes: clean shows user input and model replies only, with tool calls collapsed into badges (`Write` / `Edit` show the file and added/removed line counts and expand into a diff); full expands thinking, tool calls, and tool results
+- Tool results are never shown as user messages — only real user input is labelled "user"
+- `Ctrl+F` searches inside the session with previous / next navigation and highlighted matches; long sessions get per-day separators
+
+### Call tree
+
+The call tree reconstructs the real call structure of a session instead of a flat message timeline.
+
+![Call tree](docs/screenshot-calltree.png)
+
+- **Hierarchy**: turn (one user input) → assistant node → tool-call node → sub-agent (sidechain) threads; each level gets its own track column with connector lines showing parent/child relations
+- **Overview**: turns, tool calls, failures, total duration, message count, and total tokens on a single row, with an input / output / cache-read / cache-write distribution bar underneath
+- **Tool stats**: per-tool call count, total duration, average duration, and failures; the top 5 tools are shown by default and can be expanded, and clicking any row filters the tree by that tool
+- **Filtering**: keyword search (tool name / arguments / results / body, with highlighted matches), failures only, and per-tool filter; filtering auto-expands the relevant turns
+- **Collapsing**: only the last turn is expanded by default, with expand-all / collapse-all; each turn header carries a mini tool-sequence strip (width ≈ duration, red = failed)
+- **Node details**: argument summary, paired result summary, duration bar, and success / failed / no-result badges
+- **Jump to message**: click any node to jump to that message in the message view and highlight it (pages backwards automatically when the target is outside the loaded window)
+- **Scale and semantics**: the whole session is loaded at once (up to 20,000 messages, with a notice when truncated); durations are only computed for entries with trustworthy timestamps — calls without a timestamp are reported as unknown instead of being counted
+
+![Call tree overview and tool stats](docs/screenshot-calltree-stats.png)
+
+### Organizing and export
+
 - **Tag management** — attach one or more tags to a session (`rust`, `p0`, …); the tags panel lists every tag in use and filters on click; tags persist in a sidecar file, surviving reinstalls
 - **Archive** — archive finished sessions so the default list shows only active ones; toggle "include archived" to look back, and unarchive at any time
-- **Rename & fork** — give a session a custom title you will recognize (the original file is never touched); fork a browsing context from any session for side-by-side reference
-- **Message view** — Markdown rendering, syntax highlighting, collapsible messages, full year-month-day timestamps, side-by-side tabs to compare two sessions
-- **Call tree** — not just a flat message timeline but the real call structure: per-turn duration and token distribution, tool-call nodes with argument summaries and paired results, subagent sidechain threads nested under their parent call, failed nodes highlighted in red
-- **Export** — export as a self-contained styled HTML (ready to share) or raw JSONL; file is written to your system Downloads folder with a toast confirming the path
+- **Rename & fork** — give a session a custom title you will recognize (the original file is never touched); fork a browsing context from any session
+- **Export** — export as a self-contained styled HTML (ready to share) or raw JSONL; the file is written to your system Downloads folder with a toast confirming the path
+
+### Tray, i18n and hotkeys
+
 - **System tray** — close hides to tray; left-click the tray icon to restore; tray menu provides Show / Quit
 - **Internationalization** — Chinese / English, switch at runtime from the appearance settings popover
-- **Hotkeys** — every shortcut is rebindable from the UI and persisted in localStorage; defaults include `Ctrl+Shift+←/→` for tab navigation
-- **Command palette** — `Ctrl+K` to jump to any session or run an action
+- **Hotkeys** — every shortcut is rebindable from the UI and persisted
+- **Command palette** — `Ctrl+K` to jump to any session
 
 ## Architecture
 
@@ -70,9 +106,11 @@ npm run tauri build  # production build → src-tauri/target/release/bundle/nsis
 clio/
 ├── src-tauri/        Rust backend (Tauri 2 shell, commands, core, adapters, storage)
 ├── ui/src/           TypeScript frontend (Vite)
-│   ├── app.ts        Entry point, session list, call tree, export
+│   ├── app.ts        Entry point, session list, session header, tabs, export
+│   ├── call-tree.ts  Call tree: tree model, filters, tool stats, rendering
 │   ├── settings.ts   Settings popovers, hotkey rebinding
 │   ├── i18n.ts       zh/en dictionary and runtime switcher
+│   ├── pure.ts       DOM-free helpers (time formatting, content parts)
 │   ├── message-render.ts  Rendering pipeline (markdown-it + hljs)
 │   ├── session-view.ts    Pagination state machine (headOffset / tailAnchor cursors)
 │   └── index.html    Single-file CSS + DOM skeleton
