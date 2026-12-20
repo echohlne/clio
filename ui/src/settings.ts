@@ -2,6 +2,7 @@
 // 无外部 renderer 模块依赖，只用 DOM / localStorage。
 
 import { invoke } from '@tauri-apps/api/core'
+import { t, applyI18n as _applyI18n, setLang, loadLang } from './i18n.ts'
 
 export interface AppSettings {
   theme: 'dark' | 'light'
@@ -12,6 +13,7 @@ export interface AppSettings {
   fontSans: 'inter' | 'segoe' | 'helvetica' | 'yahei' | 'pingfang' | 'system'
   fontMono: 'jetbrains' | 'cascadia' | 'fira' | 'consolas' | 'sourcecodepro' | 'courier'
   tagPalette: number[]
+  lang: 'zh' | 'en'
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -23,6 +25,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSans: 'inter',
   fontMono: 'jetbrains',
   tagPalette: [210, 155, 45, 320],
+  lang: 'zh',
 }
 
 const FONT_SANS_MAP: Record<string, string> = {
@@ -151,6 +154,17 @@ export const DEFAULT_HOTKEYS: HotkeyDef[] = [
   { id: 'tab_next',        label: '下一个标签',   defaultKey: 'Ctrl+Shift+ArrowRight' },
 ]
 
+/** 快捷键 id → i18n key（label 字段仅作后备） */
+const HOTKEY_I18N: Record<string, string> = {
+  cmd_palette: 'hk_cmd_palette',
+  find_in_session: 'hk_find',
+  close_tab: 'hk_close_tab',
+  refresh: 'hk_refresh',
+  settings: 'hk_settings',
+  tab_prev: 'hk_tab_prev',
+  tab_next: 'hk_tab_next',
+}
+
 // binds 缓存：避免每次 keydown 都读 localStorage + JSON.parse
 let _bindsCache: Record<string, string> | null = null
 
@@ -274,6 +288,8 @@ export function syncSettingsUI(): void {
   if (fontSansEl !== null) fontSansEl.value = appSettings.fontSans
   const fontMonoEl = document.getElementById('settings-font-mono') as HTMLSelectElement | null
   if (fontMonoEl !== null) fontMonoEl.value = appSettings.fontMono
+  const langEl = document.getElementById('settings-lang') as HTMLSelectElement | null
+  if (langEl !== null) langEl.value = appSettings.lang
   setActiveSettingsBtn('settings-viewmode', appSettings.viewMode)
   setActiveSettingsBtn('settings-filter', appSettings.filterUserOnly ? 'user' : 'all')
   setActiveSettingsBtn('settings-archived', appSettings.filterArchived ? 'on' : 'off')
@@ -359,16 +375,16 @@ export function initHotkeysPanel(): void {
     row.className = 'hk-row'
     const action = document.createElement('span')
     action.className = 'hk-action'
-    action.textContent = hk.label
+    action.textContent = t(HOTKEY_I18N[hk.id] ?? hk.id)
     row.appendChild(action)
     const bindEl = document.createElement('div')
     bindEl.className = 'hk-bind'
     bindEl.textContent = customBinds[hk.id] ?? hk.defaultKey
-    bindEl.title = '点击重新绑定 (Esc 取消)'
+    bindEl.title = t('hk_capture_prompt').replace('…', '') + ' (Esc 取消)'
     bindEl.addEventListener('click', () => {
       if (bindEl.classList.contains('capturing')) return
       bindEl.classList.add('capturing')
-      bindEl.textContent = '按下新快捷键…'
+      bindEl.textContent = t('hk_capture_prompt')
       function onCapture(ev: KeyboardEvent): void {
         ev.preventDefault(); ev.stopPropagation()
         if (ev.key === 'Escape') {
@@ -402,7 +418,7 @@ export function initHotkeysPanel(): void {
   footer.style.cssText = 'border-top:1px solid var(--border);margin-top:4px;padding-top:8px'
   const resetBtn = document.createElement('button')
   resetBtn.className = 'settings-btn-small'
-  resetBtn.textContent = '恢复默认'
+  resetBtn.textContent = t('hk_reset_default')
   resetBtn.style.marginLeft = 'auto'
   resetBtn.addEventListener('click', () => { saveHotkeyBinds({}); initHotkeysPanel() })
   footer.appendChild(resetBtn)
@@ -442,6 +458,12 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
   wireSettingsSelect('settings-font-mono', (val) => {
     appSettings.fontMono = val as AppSettings['fontMono']
     applyFonts(appSettings); saveSettings(appSettings)
+  })
+  wireSettingsSelect('settings-lang', (val) => {
+    appSettings.lang = val as 'zh' | 'en'
+    saveSettings(appSettings)
+    setLang(appSettings.lang)
+    cb.renderSessions()
   })
 
   // 会话
@@ -525,6 +547,12 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
 
   initClaudePathSection(cb.promptDialog)
   syncSettingsUI()
+  // 语言初始化：设置里的 lang 优先于浏览器语言检测
+  const storedLang = appSettings.lang === 'en' || appSettings.lang === 'zh'
+    ? appSettings.lang
+    : loadLang()
+  appSettings.lang = storedLang
+  setLang(storedLang)
   void refreshServerStatus()
   void refreshClaudeStatus()
 }

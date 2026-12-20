@@ -20,6 +20,7 @@ import {
   DISPLAY_TZ,
 } from './message-render.ts'
 import { invoke } from '@tauri-apps/api/core'
+import { t, applyI18n } from './i18n.ts'
 
 
 interface SessionSummaryDto {
@@ -111,7 +112,7 @@ function updateScrollBottomBtn(): void {
   } else {
     scrollBottomBtn.textContent = '↓'
     scrollBottomBtn.classList.remove('has-unread')
-    scrollBottomBtn.title = '回到底部'
+    scrollBottomBtn.title = t('scroll_to_bottom')
   }
 }
 
@@ -149,7 +150,7 @@ function renderMetaEl(el: HTMLElement): void {
 function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, string>): void {
   sessionList.innerHTML = ''
   if (list.length === 0) {
-    sessionList.innerHTML = '<li class="session-empty">无会话</li>'
+    sessionList.innerHTML = `<li class="session-empty">${t('no_sessions')}</li>`
     return
   }
   for (const s of list) {
@@ -209,7 +210,7 @@ async function loadSessions(): Promise<void> {
     lastSessions = list
     sessionCount.textContent = String(total)
     statusCountEl.textContent = `共 ${String(total)} 条`
-    statusConn.textContent = '● 已连接'
+    statusConn.textContent = t('connected')
     statusConn.className = ''
 
     // 无条件尝试拉新消息：lastModified 信号不可靠（SDK 读文件时间戳滞后），
@@ -226,8 +227,8 @@ async function loadSessions(): Promise<void> {
     }
   } catch {
     sessionCount.textContent = '—'
-    sessionList.innerHTML = '<li class="session-empty">加载失败，正在重试…</li>'
-    statusConn.textContent = '● 未连接'
+    sessionList.innerHTML = `<li class="session-empty">${t('loading_failed')}</li>`
+    statusConn.textContent = t('disconnected')
     statusConn.className = 'disconnected'
   }
 }
@@ -331,7 +332,7 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
       pill.addEventListener('click', () => {
         ctxTarget = s
         const current = s.tags.join(', ')
-        void showInputDialog('设置标签（留空清除）：', current).then((tag) => {
+        void showInputDialog(t('tag_dialog_label'), current).then((tag) => {
           if (tag !== null) {
             const value = tag.trim() !== '' ? tag.trim() : null
             void invoke('tag_session', { sessionId: s.sessionId, tag: value }).then(() => { void loadSessions() })
@@ -375,7 +376,7 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
   }
 
   // 清空消息区
-  msgArea.innerHTML = '<div class="msg-loading">加载消息中…</div>'
+  msgArea.innerHTML = `<div class="msg-loading">${t('loading_messages')}</div>`
 
   // 单次调用从 JSONL 末尾反向读取最新消息（O(N)，无多次往返）
   const rawPage = await invoke<MessagePageDto>('get_last_messages', { sessionId: s.sessionId, count: 200 })
@@ -399,7 +400,7 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
   st.unreadCount = 0
   msgArea.innerHTML = ''
   if (currentMessages.length === 0) {
-    msgArea.innerHTML = '<div class="empty-state"><div class="hint">该会话暂无消息</div><div class="empty-state-sub">Ctrl+K 打开命令面板快速跳转</div></div>'
+    msgArea.innerHTML = `<div class="empty-state"><div class="hint">${t('no_messages')}</div><div class="empty-state-sub">${t('empty_sub')}</div></div>`
     return
   }
   for (let i = 0; i < currentMessages.length; i += VIRTUAL_CHUNK) {
@@ -444,7 +445,7 @@ async function loadMessages(sessionId: string, cursor: string | null, append: bo
       setWindow(st, page.messages, decodeCursorOffset(cursor))
       msgArea.innerHTML = ''
       if (page.messages.length === 0) {
-        msgArea.innerHTML = '<div class="empty-state"><div class="hint">该会话暂无消息</div><div class="empty-state-sub">Ctrl+K 打开命令面板快速跳转</div></div>'
+        msgArea.innerHTML = `<div class="empty-state"><div class="hint">${t('no_messages')}</div><div class="empty-state-sub">${t('empty_sub')}</div></div>`
       }
     } else {
       // "加载更早"：prepend 到顶部（在当前最早消息之前插入，日期分隔从最旧日期重算）
@@ -482,7 +483,7 @@ async function loadMessages(sessionId: string, cursor: string | null, append: bo
     })
   } catch {
     if (!append) {
-      msgArea.innerHTML = '<div class="msg-error">消息加载失败</div>'
+      msgArea.innerHTML = `<div class="msg-error">${t('loading_failed')}</div>`
     }
   }
 }
@@ -506,7 +507,7 @@ function showCtxMenu(e: MouseEvent, s: SessionSummaryDto): void {
   // 归档菜单项按当前状态动态更新
   const archiveItem = document.getElementById('ctx-archive')
   if (archiveItem !== null) {
-    archiveItem.textContent = s.archived ? '取消归档' : '归档会话'
+    archiveItem.textContent = s.archived ? t('ctx_unarchive') : t('ctx_archive')
   }
   ctxMenu.style.display = 'block'
   ctxMenu.style.left = `${String(e.clientX)}px`
@@ -599,7 +600,7 @@ document.getElementById('ctx-rename')?.addEventListener('click', () => {
   hideCtxMenu()
   if (!target) return
   const current = target.customTitle ?? sessionTitle(target)
-  void showInputDialog('重命名会话：', current).then((title) => {
+  void showInputDialog(t('rename_dialog'), current).then((title) => {
     if (title !== null && title.trim() !== '') {
       void invoke('rename_session', { sessionId: target.sessionId, title: title.trim() }).then(() => {
         void loadSessions()
@@ -637,7 +638,7 @@ function showTagDialog(initialTags: string[], onSave: (tags: string[]) => void):
     if (tags.length === 0) {
       const hint = document.createElement('span')
       hint.className = 'tag-empty-hint'
-      hint.textContent = '暂无标签'
+      hint.textContent = t('tag_empty_hint')
       pillsEl.appendChild(hint)
       return
     }
@@ -712,7 +713,7 @@ document.getElementById('ctx-archive')?.addEventListener('click', () => {
 function buildExportHtml(s: SessionSummaryDto, messages: { type: string; content: string; timestamp: number }[]): string {
   const title = sessionTitle(s)
   const rows = messages.map((m) => {
-    const role = m.type === 'user' ? '用户' : m.type === 'assistant' ? '助手' : '系统'
+    const role = m.type === 'user' ? t('msg_role_user') : m.type === 'assistant' ? t('msg_role_assistant') : t('msg_role_system')
     const ts = m.timestamp > 0
       ? new Intl.DateTimeFormat('zh-CN', {
           year: 'numeric', month: '2-digit', day: '2-digit',
@@ -771,7 +772,7 @@ document.getElementById('ctx-export-html')?.addEventListener('click', async () =
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
   } catch (e) {
-    console.error('导出 HTML 失败', e)
+    console.error(t('export_html_failed'), e)
   }
 })
 
@@ -795,7 +796,7 @@ document.getElementById('ctx-export-jsonl')?.addEventListener('click', async () 
     a.click()
     URL.revokeObjectURL(url)
   } catch (e) {
-    console.error('导出 JSONL 失败', e)
+    console.error(t('export_jsonl_failed'), e)
   }
 })
 
@@ -871,7 +872,7 @@ function renderCallTree(): void {
   if (calltreeArea === null) return
   calltreeArea.innerHTML = ''
   if (selectedId === null) {
-    calltreeArea.innerHTML = '<div class="msg-loading">请先选择一个会话</div>'
+    calltreeArea.innerHTML = `<div class="msg-loading">${t('calltree_no_session')}</div>`
     return
   }
   const st = vs()
@@ -880,29 +881,29 @@ function renderCallTree(): void {
 
   // 空会话空状态
   if (msgs.length === 0) {
-    calltreeArea.innerHTML = '<div class="empty-state"><div class="hint">该会话暂无消息</div><div class="empty-state-sub">调用树在加载消息后可用</div></div>'
+    calltreeArea.innerHTML = `<div class="empty-state"><div class="hint">${t('calltree_empty')}</div><div class="empty-state-sub">${t('calltree_empty_sub')}</div></div>`
     return
   }
 
   // ── Token 用量分布 ──
   const tokTitle = document.createElement('div')
   tokTitle.className = 'ct-section-title'
-  tokTitle.textContent = 'Token 用量'
+  tokTitle.textContent = t('calltree_tokens')
   calltreeArea.appendChild(tokTitle)
   const tokBar = document.createElement('div')
   tokBar.className = 'ct-token-bar'
-  tokBar.textContent = '加载中…'
+  tokBar.textContent = t('calltree_loading')
   calltreeArea.appendChild(tokBar)
   void fetchUsage(sid, st.lastModified).then((u) => {
     if (sid !== selectedId) return
-    if (u === null) { tokBar.textContent = 'Token 数据不可用'; return }
+    if (u === null) { tokBar.textContent = t('calltree_no_data'); return }
     const total = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreationTokens
     const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
     const pct = (n: number): string => total > 0 ? `${Math.round(n / total * 100)}%` : '—'
     const item = (label: string, n: number): string =>
       `<span class="ct-token-item"><span class="ct-token-label">${label}</span><span class="ct-token-val">${fmt(n)}</span><span class="ct-token-pct">${pct(n)}</span></span>`
-    tokBar.innerHTML = `${item('输入', u.inputTokens)}·${item('输出', u.outputTokens)}·${item('缓存读', u.cacheReadTokens)}·${item('缓存写', u.cacheCreationTokens)}` +
-      `<span class="ct-token-item" style="margin-left:auto"><span class="ct-token-label">总计</span><span class="ct-token-val">${fmt(total)}</span></span>`
+    tokBar.innerHTML = `${item(t('calltree_input'), u.inputTokens)}·${item(t('calltree_output'), u.outputTokens)}·${item(t('calltree_cache_read'), u.cacheReadTokens)}·${item(t('calltree_cache_write'), u.cacheCreationTokens)}` +
+      `<span class="ct-token-item" style="margin-left:auto"><span class="ct-token-label">${t('calltree_total')}</span><span class="ct-token-val">${fmt(total)}</span></span>`
   })
 
   // ── 系统提示（上下文注入）──
@@ -910,7 +911,7 @@ function renderCallTree(): void {
   if (sysMsgs.length > 0) {
     const sysTitle = document.createElement('div')
     sysTitle.className = 'ct-section-title'
-    sysTitle.textContent = `上下文注入 (${String(sysMsgs.length)} 条)`
+    sysTitle.textContent = t('calltree_injection', { n: sysMsgs.length })
     calltreeArea.appendChild(sysTitle)
     for (const m of sysMsgs.slice(0, 8)) {
       const block = document.createElement('div')
@@ -933,7 +934,7 @@ function renderCallTree(): void {
   // 结构：用户轮次 → 助手回复 → 工具调用节点（含结果/错误/子代理）
   const treeTitle = document.createElement('div')
   treeTitle.className = 'ct-section-title'
-  treeTitle.textContent = '调用树'
+  treeTitle.textContent = t('calltree_tree')
   calltreeArea.appendChild(treeTitle)
 
   // 建立 uuid→message 和 toolCallId→result 索引
@@ -1029,7 +1030,7 @@ function renderCallTree(): void {
         subRow.style.marginLeft = '12px'
         const roleEl = document.createElement('span')
         roleEl.className = 'ct-msg-role'
-        roleEl.textContent = sm.type === 'assistant' ? '子代理' : '结果'
+        roleEl.textContent = sm.type === 'assistant' ? t('calltree_subagent') : t('calltree_subagent_result')
         const previewEl = document.createElement('span')
         previewEl.className = 'ct-msg-preview'
         previewEl.textContent = sm.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '[…]').replace(/\s+/g, ' ').trim().slice(0, 100)
@@ -1037,7 +1038,7 @@ function renderCallTree(): void {
         subBody.appendChild(subRow)
       }
       node.appendChild(header)
-      node.appendChild(makeCollapseBtn(subBody, '子代理'))
+      node.appendChild(makeCollapseBtn(subBody, t('calltree_subagent')))
       node.appendChild(subBody)
     } else {
       node.appendChild(header)
@@ -1057,8 +1058,8 @@ function renderCallTree(): void {
     const roleEl = document.createElement('span')
     roleEl.className = 'ct-msg-block-role'
     const roleLabel = m.type === 'user'
-      ? (cls.kind === 'ToolResult' ? '工具结果' : '用户')
-      : m.type === 'assistant' ? '助手' : '系统'
+      ? (cls.kind === 'ToolResult' ? t('calltree_tool_result') : t('calltree_user'))
+      : m.type === 'assistant' ? t('calltree_assistant') : t('calltree_system')
     roleEl.textContent = roleLabel
 
     const tsEl = document.createElement('span')
@@ -1166,7 +1167,7 @@ selectSession = async (s: SessionSummaryDto): Promise<void> => {
 window.addEventListener('DOMContentLoaded', () => {
   void invoke<{ ok: boolean; client: string; version: string }>('hello').then((info) => {
     if (info.ok) {
-      statusConn.textContent = '● 已连接'
+      statusConn.textContent = t('connected')
       statusConn.className = ''
     }
   })
@@ -1184,10 +1185,11 @@ window.addEventListener('DOMContentLoaded', () => {
   // 3 秒自动刷新会话列表（不打断当前选中状态）
   setInterval(() => { void loadSessions() }, 3_000)
 
-  // ── 启动时应用持久化设置（主题/字号/字体/权限模式）──────────────────────
+  // ── 启动时应用持久化设置（主题/字号/字体/语言）──────────────────────
   applyTheme(appSettings.theme)
   applyFontSize(appSettings.fontSize)
   applyFonts(appSettings)
+  applyI18n()
 })
 
 // ── 标签页（T2.10）────────────────────────────────────────────────────────
@@ -1207,7 +1209,7 @@ function renderTabBar(): void {
     const closeBtn = document.createElement('button')
     closeBtn.className = 'tab-close'
     closeBtn.textContent = '×'
-    closeBtn.title = '关闭标签 (Ctrl+W)'
+    closeBtn.title = t('close_tab')
     closeBtn.addEventListener('click', (e) => { e.stopPropagation(); removeTab(tab.sessionId) })
     tabEl.appendChild(closeBtn)
 
@@ -1313,8 +1315,8 @@ function removeTab(sessionId: string): void {
       activeTabId = null
       selectedId = null
       setActiveSessionId(null)
-      msgArea.innerHTML = '<div class="empty-state"><div class="hint">从左侧选择会话以查看消息记录</div></div>'
-      headerTitle.textContent = '请选择一个会话'
+      msgArea.innerHTML = `<div class="empty-state"><div class="hint">${t('empty_hint')}</div></div>`
+      headerTitle.textContent = t('select_session')
       headerTitle.style.color = 'var(--text-dim)'
       headerCwd.textContent = ''
     }
@@ -1370,7 +1372,7 @@ function renderCmdResults(query: string): void {
   if (filtered.length === 0) {
     const empty = document.createElement('div')
     empty.className = 'cmd-empty'
-    empty.textContent = '无匹配会话'
+    empty.textContent = t('no_match_session')
     cmdResults.appendChild(empty)
     return
   }
@@ -1437,7 +1439,7 @@ function applySearchHighlights(query: string): void {
     walkAndHighlight(msgEl, q)
   }
   searchMatchEls = Array.from(msgArea.querySelectorAll<HTMLElement>('.search-highlight'))
-  searchBarCount.textContent = searchMatchEls.length === 0 ? '无匹配' : `1/${String(searchMatchEls.length)}`
+  searchBarCount.textContent = searchMatchEls.length === 0 ? t('no_match') : `1/${String(searchMatchEls.length)}`
   if (searchMatchEls.length > 0) { searchMatchIdx = 0; jumpMatch(0) }
 }
 
@@ -1515,7 +1517,7 @@ document.addEventListener('keydown', (e) => {
 async function searchFullText(query: string): Promise<void> {
   const q = query.trim()
   if (q === '') { void loadSessions(); return }
-  sessionList.innerHTML = '<li class="session-empty">搜索中…</li>'
+  sessionList.innerHTML = `<li class="session-empty">${t('searching')}</li>`
   try {
     const { hits } = await invoke<{ hits: Array<{ messageId: string; sessionId: string; snippet: string }> }>(
       'search_messages', { query: q, limit: 50 }
@@ -1526,7 +1528,7 @@ async function searchFullText(query: string): Promise<void> {
       if (!snippetMap.has(h.sessionId)) snippetMap.set(h.sessionId, h.snippet)
     }
     if (snippetMap.size === 0) {
-      sessionList.innerHTML = '<li class="session-empty">无匹配消息</li>'
+      sessionList.innerHTML = `<li class="session-empty">${t('no_match_msg')}</li>`
       sessionCount.textContent = '0'
       return
     }
@@ -1546,7 +1548,7 @@ async function searchFullText(query: string): Promise<void> {
     renderSessions(sessions, snippetMap)
     sessionCount.textContent = String(sessions.length)
   } catch {
-    sessionList.innerHTML = '<li class="session-empty">搜索失败</li>'
+    sessionList.innerHTML = `<li class="session-empty">${t('search_failed')}</li>`
   }
 }
 

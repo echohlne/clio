@@ -6,6 +6,7 @@ import DOMPurify from 'dompurify'
 import { formatMsgTimeShort as _fmtShort, parseContentParts, classifyMessage } from './pure.ts'
 import type { ViewMessage } from './session-view.ts'
 import hljs from 'highlight.js/lib/core'
+import { t } from './i18n.ts'
 import langTS from 'highlight.js/lib/languages/typescript'
 import langJS from 'highlight.js/lib/languages/javascript'
 import langPy from 'highlight.js/lib/languages/python'
@@ -79,7 +80,7 @@ md.renderer.rules['fence'] = (tokens, idx) => {
   const code = token.content.replace(/\n$/, '')
   const highlighted = highlightCode(code, lang)
   const langBadge = lang ? `<div class="code-lang">${escapeHtmlRaw(lang)}</div>` : ''
-  return `<div class="code-block">${langBadge}<div class="code-body hljs">${highlighted}</div><button class="code-copy" type="button">复制</button></div>`
+  return `<div class="code-block">${langBadge}<div class="code-body hljs">${highlighted}</div><button class="code-copy" type="button">${t('copy_btn')}</button></div>`
 }
 
 const PURIFY_CONFIG = {
@@ -122,9 +123,9 @@ export function renderBodyInto(container: HTMLElement, content: string): void {
     const codeText = codeEl.textContent ?? ''
     btn.addEventListener('click', () => {
       void navigator.clipboard.writeText(codeText).then(() => {
-        btn.textContent = '已复制 ✓'
+        btn.textContent = t('copied')
         btn.classList.add('copied')
-        setTimeout(() => { btn.textContent = '复制'; btn.classList.remove('copied') }, 1500)
+        setTimeout(() => { btn.textContent = t('copy_btn'); btn.classList.remove('copied') }, 1500)
       })
     })
   }
@@ -231,12 +232,12 @@ export function renderBodyWithMode(container: HTMLElement, raw: string, mode: 'c
       renderBodyInto(container, part.text)
     } else if (mode === 'full') {
       if (part.kind === 'think') {
-        container.appendChild(renderDetailBlock('💭 内部推理', part.text, '#cba6f7'))
+        container.appendChild(renderDetailBlock(`💭 ${t('msg_role_assistant')}`, part.text, '#cba6f7'))
       } else if (part.kind === 'tool') {
         const name = part.toolName ?? 'tool'
         container.appendChild(renderDetailBlock(`🔧 工具调用: ${name}`, part.text, '#89b4fa'))
       } else {
-        container.appendChild(renderDetailBlock('📋 工具结果', part.text, '#a6e3a1'))
+        container.appendChild(renderDetailBlock(`📋 ${t('calltree_tool_result')}`, part.text, '#a6e3a1'))
       }
     } else if (mode === 'clean') {
       if (part.kind === 'tool') {
@@ -295,7 +296,7 @@ export function renderBodyWithMode(container: HTMLElement, raw: string, mode: 'c
   if (mode === 'clean' && container.childNodes.length === 0) {
     const placeholder = document.createElement('div')
     placeholder.className = 'msg-tool-placeholder'
-    placeholder.textContent = '（仅含推理/工具内容，切换至完整模式查看）'
+    placeholder.textContent = t('tool_call_placeholder')
     container.appendChild(placeholder)
   }
 }
@@ -316,7 +317,7 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
     const details = document.createElement('details')
     const summary = document.createElement('summary')
     summary.className = 'injected-summary'
-    summary.textContent = '🔧 上下文注入（系统消息）'
+    summary.textContent = t('injected_context_label')
     details.appendChild(summary)
     const pre = document.createElement('pre')
     pre.className = 'injected-content'
@@ -345,7 +346,7 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   // header 行：角色 + 时间 + 折叠按钮
   const header = document.createElement('div')
   header.className = 'msg-header'
-  const roleLabel = m.type === 'user' ? '用户' : m.type === 'assistant' ? '助手' : '系统'
+  const roleLabel = m.type === 'user' ? t('msg_role_user') : m.type === 'assistant' ? t('msg_role_assistant') : t('msg_role_system')
   const roleSpan = document.createElement('span')
   roleSpan.className = 'msg-role'
   roleSpan.textContent = roleLabel

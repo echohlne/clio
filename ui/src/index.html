@@ -1706,11 +1706,11 @@
   <!-- 菜单栏：设置入口（各分类独立弹窗） -->
   <div id="menubar">
     <span class="menubar-title">clio</span>
-    <button id="sb-btn-appearance" class="menu-item" title="主题 / 字体 (Ctrl+,)">外观</button>
-    <button id="sb-btn-session" class="menu-item" title="视图模式与过滤">会话</button>
-    <button id="sb-btn-palette" class="menu-item" title="标签配色">标签</button>
-    <button id="sb-btn-service" class="menu-item" title="服务状态">服务状态</button>
-    <button id="sb-btn-hotkeys" class="menu-item" title="快捷键绑定">快捷键</button>
+    <button id="sb-btn-appearance" class="menu-item" data-i18n="appearance" data-i18n-title="appearance">外观</button>
+    <button id="sb-btn-session" class="menu-item" data-i18n="session">会话</button>
+    <button id="sb-btn-palette" class="menu-item" data-i18n="tags">标签</button>
+    <button id="sb-btn-service" class="menu-item" data-i18n="service_status">服务状态</button>
+    <button id="sb-btn-hotkeys" class="menu-item" data-i18n="hotkeys">快捷键</button>
     <div class="menu-spacer"></div>
   </div>
 
@@ -1719,8 +1719,8 @@
     <!-- 侧栏 -->
     <div id="sidebar">
       <div id="sidebar-header">
-        <span class="sidebar-label">会话</span>
-        <button id="refresh-btn" class="sidebar-icon-btn" title="刷新会话列表 (F5)">
+        <span class="sidebar-label" data-i18n="sessions_label">会话</span>
+        <button id="refresh-btn" class="sidebar-icon-btn" data-i18n-title="refresh" title="刷新会话列表 (F5)">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M13.5 2.5A6.5 6.5 0 1 0 14.5 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M11 2.5h2.5V5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="sidebar-header-spacer"></div>
@@ -1731,7 +1731,7 @@
         <span id="sidebar-search-icon">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </span>
-        <input id="search-input" type="text" placeholder="按名称 / 目录筛选会话…" autocomplete="off" />
+        <input id="search-input" type="text" data-i18n-placeholder="search_placeholder" placeholder="按名称 / 目录筛选会话…" autocomplete="off" />
         <button id="search-clear" class="search-clear-btn" title="清除" style="display:none">
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
@@ -1744,13 +1744,13 @@
       <!-- 标签页（T2.10）-->
       <div id="tab-bar"></div>
       <div id="session-header">
-        <div id="session-header-title" style="color:var(--text-dim)">请选择一个会话</div>
+        <div id="session-header-title" style="color:var(--text-dim)" data-i18n="select_session">请选择一个会话</div>
         <div id="session-header-cwd"></div>
         <div id="session-header-meta"></div>
       </div>
       <!-- 会话内搜索（T2.10）Ctrl+F -->
       <div id="search-bar">
-        <input id="search-bar-input" type="text" placeholder="在会话中搜索… (Enter 下一个)" autocomplete="off" />
+        <input id="search-bar-input" type="text" data-i18n-placeholder="in_session_search_placeholder" placeholder="在会话中搜索… (Enter 下一个)" autocomplete="off" />
         <span id="search-bar-count"></span>
         <button id="search-bar-prev" title="上一个 (Shift+Enter)">↑</button>
         <button id="search-bar-next" title="下一个 (Enter)">↓</button>
@@ -1758,56 +1758,56 @@
       </div>
       <!-- 视图切换：消息 / 调用树 -->
       <div id="view-mode-bar">
-        <button id="view-tab-messages" class="view-tab active" type="button">消息</button>
-        <button id="view-tab-calltree" class="view-tab" type="button">调用树</button>
+        <button id="view-tab-messages" class="view-tab active" type="button" data-i18n="view_messages">消息</button>
+        <button id="view-tab-calltree" class="view-tab" type="button" data-i18n="view_calltree">调用树</button>
       </div>
       <div id="message-area">
         <div class="empty-state">
-          <div class="hint">从左侧选择会话以查看消息记录</div>
-          <div class="empty-state-sub">Ctrl+K 打开命令面板快速跳转</div>
+          <div class="hint" data-i18n="empty_hint">从左侧选择会话以查看消息记录</div>
+          <div class="empty-state-sub" data-i18n="empty_sub">Ctrl+K 打开命令面板快速跳转</div>
         </div>
       </div>
       <!-- 调用树面板（视图切换）-->
       <div id="calltree-area"></div>
       <!-- 滚到底部浮动按钮 -->
-      <button id="scroll-bottom-btn" class="scroll-bottom-btn" title="回到底部">↓</button>
+      <button id="scroll-bottom-btn" class="scroll-bottom-btn" data-i18n-title="scroll_to_bottom" title="回到底部">↓</button>
     </div>
   </div>
 
   <!-- 状态栏 -->
   <div id="statusbar">
-    <span id="status-conn" class="disconnected">● 未连接</span>
+    <span id="status-conn" class="disconnected" data-i18n="disconnected">● 未连接</span>
     <span id="status-count"></span>
   </div>
 
   <!-- 右键菜单 -->
   <div id="ctx-menu">
-    <div class="ctx-item" id="ctx-open-cwd">在资源管理器中打开</div>
-    <div class="ctx-item" id="ctx-open-terminal">在终端中 Resume</div>
-    <div class="ctx-item" id="ctx-copy-id">复制会话 ID</div>
-    <div class="ctx-item" id="ctx-copy-resume">复制 resume 命令</div>
+    <div class="ctx-item" id="ctx-open-cwd" data-i18n="ctx_open_cwd">在资源管理器中打开</div>
+    <div class="ctx-item" id="ctx-open-terminal" data-i18n="ctx_open_terminal">在终端中 Resume</div>
+    <div class="ctx-item" id="ctx-copy-id" data-i18n="ctx_copy_id">复制会话 ID</div>
+    <div class="ctx-item" id="ctx-copy-resume" data-i18n="ctx_copy_resume">复制 resume 命令</div>
     <div class="ctx-sep"></div>
-    <div class="ctx-item" id="ctx-rename">重命名…</div>
-    <div class="ctx-item" id="ctx-tag">设置标签…</div>
-    <div class="ctx-item" id="ctx-fork">分叉会话</div>
-    <div class="ctx-item" id="ctx-archive">归档会话</div>
+    <div class="ctx-item" id="ctx-rename" data-i18n="ctx_rename">重命名…</div>
+    <div class="ctx-item" id="ctx-tag" data-i18n="ctx_tag">设置标签…</div>
+    <div class="ctx-item" id="ctx-fork" data-i18n="ctx_fork">分叉会话</div>
+    <div class="ctx-item" id="ctx-archive" data-i18n="ctx_archive">归档会话</div>
     <div class="ctx-sep"></div>
-    <div class="ctx-item" id="ctx-export-html">导出为 HTML…</div>
-    <div class="ctx-item" id="ctx-export-jsonl">导出为 JSONL…</div>
+    <div class="ctx-item" id="ctx-export-html" data-i18n="ctx_export_html">导出为 HTML…</div>
+    <div class="ctx-item" id="ctx-export-jsonl" data-i18n="ctx_export_jsonl">导出为 JSONL…</div>
   </div>
 
   <!-- 标签页右键菜单 -->
   <div id="tab-ctx-menu">
-    <div class="ctx-item" id="tab-ctx-close-left">关闭左侧所有标签</div>
-    <div class="ctx-item" id="tab-ctx-close-right">关闭右侧所有标签</div>
+    <div class="ctx-item" id="tab-ctx-close-left" data-i18n="close_left_tabs">关闭左侧所有标签</div>
+    <div class="ctx-item" id="tab-ctx-close-right" data-i18n="close_right_tabs">关闭右侧所有标签</div>
     <div class="ctx-sep"></div>
-    <div class="ctx-item" id="tab-ctx-close-others">关闭其他标签</div>
+    <div class="ctx-item" id="tab-ctx-close-others" data-i18n="close_other_tabs">关闭其他标签</div>
   </div>
 
   <!-- 命令面板（T2.10）Ctrl+K -->
   <div id="cmd-palette">
     <div id="cmd-dialog">
-      <input id="cmd-input" type="text" placeholder="搜索会话名称或目录… (↑↓ 导航，Enter 打开，Esc 关闭)" autocomplete="off" spellcheck="false" />
+      <input id="cmd-input" type="text" data-i18n-placeholder="cmd_placeholder" placeholder="搜索会话名称或目录… (↑↓ 导航，Enter 打开，Esc 关闭)" autocomplete="off" spellcheck="false" />
       <div id="cmd-results"></div>
     </div>
   </div>
@@ -1815,15 +1815,15 @@
   <!-- 标签编辑弹窗（多标签：pill 删除 + 输入添加）-->
   <div id="tag-modal">
     <div id="tag-modal-dialog">
-      <div id="tag-modal-label">编辑标签</div>
+      <div id="tag-modal-label" data-i18n="tag_modal_label">编辑标签</div>
       <div id="tag-pills"></div>
       <div id="tag-modal-add-row">
-        <input id="tag-input" type="text" placeholder="输入新标签，回车添加" autocomplete="off" spellcheck="false" />
-        <button id="tag-add-btn" type="button">添加</button>
+        <input id="tag-input" type="text" data-i18n-placeholder="tag_input_placeholder" placeholder="输入新标签，回车添加" autocomplete="off" spellcheck="false" />
+        <button id="tag-add-btn" type="button" data-i18n="tag_add">添加</button>
       </div>
       <div id="tag-modal-actions">
-        <button class="input-modal-btn cancel" id="tag-modal-cancel">取消</button>
-        <button class="input-modal-btn ok" id="tag-modal-ok">保存</button>
+        <button class="input-modal-btn cancel" id="tag-modal-cancel" data-i18n="cancel">取消</button>
+        <button class="input-modal-btn ok" id="tag-modal-ok" data-i18n="save">保存</button>
       </div>
     </div>
   </div>
@@ -1834,29 +1834,36 @@
       <div id="input-modal-label"></div>
       <input id="input-modal-input" type="text" autocomplete="off" spellcheck="false" />
       <div id="input-modal-actions">
-        <button class="input-modal-btn cancel" id="input-modal-cancel">取消</button>
-        <button class="input-modal-btn ok" id="input-modal-ok">确定</button>
+        <button class="input-modal-btn cancel" id="input-modal-cancel" data-i18n="cancel">取消</button>
+        <button class="input-modal-btn ok" id="input-modal-ok" data-i18n="confirm">确定</button>
       </div>
     </div>
   </div>
 
   <!-- 设置弹窗：外观 -->
   <div id="sp-appearance" class="settings-popover">
-    <div class="sp-title">外观</div>
+    <div class="sp-title" data-i18n="sp_appearance">外观</div>
     <div class="sp-row">
-      <span class="sp-label">主题</span>
+      <span class="sp-label" data-i18n="theme">主题</span>
       <select id="settings-theme" class="sp-select">
-        <option value="dark">深色</option>
-        <option value="light">浅色</option>
+        <option value="dark" data-i18n="theme_dark">深色</option>
+        <option value="light" data-i18n="theme_light">浅色</option>
       </select>
     </div>
     <div class="sp-row">
-      <span class="sp-label">字号</span>
+      <span class="sp-label" data-i18n="lang_label">语言</span>
+      <select id="settings-lang" class="sp-select">
+        <option value="zh" data-i18n="lang_zh">中文</option>
+        <option value="en" data-i18n="lang_en">English</option>
+      </select>
+    </div>
+    <div class="sp-row">
+      <span class="sp-label" data-i18n="font_size">字号</span>
       <input type="range" id="settings-fontsize" class="sb-slider" min="11" max="16" step="1" value="13" />
       <span id="settings-fontsize-val" class="sb-slider-val">13px</span>
     </div>
     <div class="sp-row">
-      <span class="sp-label">界面字体</span>
+      <span class="sp-label" data-i18n="ui_font">界面字体</span>
       <select id="settings-font-sans" class="sp-select">
         <option value="inter">Inter</option>
         <option value="segoe">Segoe UI</option>
@@ -1867,7 +1874,7 @@
       </select>
     </div>
     <div class="sp-row">
-      <span class="sp-label">等宽字体</span>
+      <span class="sp-label" data-i18n="mono_font">等宽字体</span>
       <select id="settings-font-mono" class="sp-select">
         <option value="jetbrains">JetBrains Mono</option>
         <option value="cascadia">Cascadia Code</option>
@@ -1881,61 +1888,61 @@
 
   <!-- 设置弹窗：会话 -->
   <div id="sp-session" class="settings-popover">
-    <div class="sp-title">会话配置</div>
+    <div class="sp-title" data-i18n="sp_session">会话配置</div>
     <div class="sp-row">
-      <span class="sp-label">视图模式</span>
+      <span class="sp-label" data-i18n="view_mode">视图模式</span>
       <div class="settings-toggle-group" id="settings-viewmode">
-        <button data-val="clean">简洁</button>
-        <button data-val="full">完整</button>
+        <button data-val="clean" data-i18n="view_clean">简洁</button>
+        <button data-val="full" data-i18n="view_full">完整</button>
       </div>
     </div>
     <div class="sp-row">
-      <span class="sp-label">来源过滤</span>
+      <span class="sp-label" data-i18n="source_filter">来源过滤</span>
       <div class="settings-toggle-group" id="settings-filter">
-        <button data-val="user">仅用户</button>
-        <button data-val="all">全部</button>
+        <button data-val="user" data-i18n="source_user">仅用户</button>
+        <button data-val="all" data-i18n="source_all">全部</button>
       </div>
     </div>
     <div class="sp-row">
-      <span class="sp-label">显示归档</span>
+      <span class="sp-label" data-i18n="show_archived">显示归档</span>
       <div class="settings-toggle-group" id="settings-archived">
-        <button data-val="off">隐藏</button>
-        <button data-val="on">显示</button>
+        <button data-val="off" data-i18n="archived_hide">隐藏</button>
+        <button data-val="on" data-i18n="archived_show">显示</button>
       </div>
     </div>
   </div>
 
   <!-- 设置弹窗：标签色 -->
   <div id="sp-palette" class="settings-popover">
-    <div class="sp-title">标签配色</div>
+    <div class="sp-title" data-i18n="sp_tags">标签配色</div>
     <div class="sp-row" style="flex-wrap:wrap">
       <div class="palette-swatches" id="settings-palette"></div>
     </div>
-    <div class="sp-row" style="font-size:0.78rem;color:var(--text-sub);padding-top:2px">点击色块切换，至少保留一种颜色</div>
+    <div class="sp-row" style="font-size:0.78rem;color:var(--text-sub);padding-top:2px" data-i18n="palette_hint">点击色块切换，至少保留一种颜色</div>
   </div>
 
   <!-- 设置弹窗：服务 -->
   <div id="sp-service" class="settings-popover">
-    <div class="sp-title">服务状态</div>
+    <div class="sp-title" data-i18n="sp_service">服务状态</div>
     <div class="sp-row">
-      <span class="sp-label">连接</span>
-      <span class="settings-value" id="settings-server-conn">检测中…</span>
+      <span class="sp-label" data-i18n="connection">连接</span>
+      <span class="settings-value" id="settings-server-conn" data-i18n="detecting">检测中…</span>
       <span class="settings-value" id="settings-server-version" style="margin-left:4px;font-size:0.8rem">—</span>
     </div>
     <div class="sp-row">
-      <span class="sp-label">Claude 路径</span>
-      <span class="settings-value" id="settings-claude-path" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.78rem">检测中…</span>
+      <span class="sp-label" data-i18n="claude_path">Claude 路径</span>
+      <span class="settings-value" id="settings-claude-path" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.78rem" data-i18n="detecting">检测中…</span>
     </div>
-    <div id="settings-claude-hint" style="display:none;padding:2px 14px 4px;font-size:0.78rem;color:var(--red)">未找到 Claude Code 可执行文件</div>
+    <div id="settings-claude-hint" style="display:none;padding:2px 14px 4px;font-size:0.78rem;color:var(--red)" data-i18n="not_found_claude">未找到 Claude Code 可执行文件</div>
     <div class="sp-row" style="gap:6px">
-      <button id="settings-claude-reprobe" class="settings-btn-small">重新检测</button>
-      <button id="settings-claude-browse" class="settings-btn-small">手动指定…</button>
+      <button id="settings-claude-reprobe" class="settings-btn-small" data-i18n="re_detect">重新检测</button>
+      <button id="settings-claude-browse" class="settings-btn-small" data-i18n="manual_specify">手动指定…</button>
     </div>
   </div>
 
   <!-- 设置弹窗：快捷键 -->
   <div id="sp-hotkeys" class="settings-popover sp-hotkeys-panel">
-    <div class="sp-title">快捷键</div>
+    <div class="sp-title" data-i18n="sp_hotkeys">快捷键</div>
     <div id="hotkeys-list"></div>
   </div>
 
