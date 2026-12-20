@@ -1103,7 +1103,7 @@ function renderCallTree(): void {
         roleEl.className = `ct-sub-role ${sm.type}`
         roleEl.textContent = sm.type === 'assistant' ? t('calltree_subagent') : t('calltree_subagent_result')
         const previewEl = document.createElement('span'); previewEl.className = 'ct-sub-preview'
-        previewEl.textContent = sm.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '[…]').replace(/\s+/g, ' ').trim().slice(0, 100)
+        previewEl.textContent = sm.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim().slice(0, 100)
         row.appendChild(roleEl); row.appendChild(previewEl)
         subBody.appendChild(row)
       }
@@ -1121,15 +1121,18 @@ function renderCallTree(): void {
     const turnEl = document.createElement('div'); turnEl.className = 'ct-turn'
     const turnN = idx + 1
 
-    // 用户行
+    // 用户行（剥掉工具块编码后若无文字则不渲染，避免空 — 行）
     if (user) {
-      const userRow = document.createElement('div'); userRow.className = 'ct-user-row'
-      const dot = document.createElement('div'); dot.className = 'ct-user-dot'
-      const textEl = document.createElement('span'); textEl.className = 'ct-user-text'
-      textEl.textContent = user.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '[…]').replace(/\s+/g, ' ').trim().slice(0, 120) || '—'
-      const tsEl = document.createElement('span'); tsEl.className = 'ct-user-ts'; tsEl.textContent = fmtTs(user.timestamp)
-      userRow.appendChild(dot); userRow.appendChild(textEl); userRow.appendChild(tsEl)
-      turnEl.appendChild(userRow)
+      const userText = user.content.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim()
+      if (userText) {
+        const userRow = document.createElement('div'); userRow.className = 'ct-user-row'
+        const dot = document.createElement('div'); dot.className = 'ct-user-dot'
+        const textEl = document.createElement('span'); textEl.className = 'ct-user-text'
+        textEl.textContent = userText.slice(0, 120)
+        const tsEl = document.createElement('span'); tsEl.className = 'ct-user-ts'; tsEl.textContent = fmtTs(user.timestamp)
+        userRow.appendChild(dot); userRow.appendChild(textEl); userRow.appendChild(tsEl)
+        turnEl.appendChild(userRow)
+      }
     }
 
     // 助手卡片
