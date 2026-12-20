@@ -1065,8 +1065,26 @@ function renderCallTree(): void {
     tsEl.className = 'ct-msg-block-ts'
     if (m.timestamp > 0) {
       tsEl.textContent = new Intl.DateTimeFormat('zh-CN', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-      }).format(new Date(m.timestamp))
+      }).format(new Date(m.timestamp)).replace(/\//g, '-')
+    }
+
+    // 耗时：从上一条助手消息的时间戳算起
+    const durEl = document.createElement('span')
+    durEl.className = 'ct-msg-duration'
+    if (m.timestamp > 0 && m.type === 'assistant') {
+      // 找上一条 user 消息（主链）
+      const idx = mainMsgs.indexOf(m)
+      const prevUser = mainMsgs.slice(0, idx).reverse().find((x) => x.type === 'user' && x.timestamp > 0)
+      if (prevUser !== undefined && prevUser.timestamp > 0) {
+        const diffMs = m.timestamp - prevUser.timestamp
+        if (diffMs > 0) {
+          const s = diffMs / 1000
+          durEl.textContent = s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`
+          durEl.title = `从用户发送到本轮回复耗时 ${s.toFixed(1)} 秒`
+        }
+      }
     }
 
     const tokEl = document.createElement('span')
@@ -1094,6 +1112,7 @@ function renderCallTree(): void {
 
     msgHeader.appendChild(roleEl)
     msgHeader.appendChild(tsEl)
+    if (durEl.textContent) msgHeader.appendChild(durEl)
     msgHeader.appendChild(tokEl)
     if (bodyEl.children.length > 0) {
       msgHeader.appendChild(makeCollapseBtn(bodyEl, roleLabel))
