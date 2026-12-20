@@ -1,4 +1,4 @@
-// settings.ts — AppSettings 模型 + 应用外观 + 设置面板 UI（T3.9）
+// settings.ts — AppSettings 模型 + 应用外观 + 独立设置弹窗（每个分类各自弹窗）
 // 无外部 renderer 模块依赖，只用 DOM / localStorage。
 
 import { invoke } from '@tauri-apps/api/core'
@@ -83,7 +83,7 @@ export function applyFontSize(size: number): void {
   document.body.classList.remove('font-small', 'font-large')
 }
 
-/** 按标签名 hash 从用户配置的调色板取色 — alpha 叠加，深色/浅色主题通用 */
+/** 按标签名 hash 从用户配置的调色板取色 */
 export function tagColor(tag: string): string {
   let h = 0
   for (let i = 0; i < tag.length; i++) h = (h * 31 + tag.charCodeAt(i)) & 0xffff
@@ -105,7 +105,6 @@ export const PALETTE_PRESETS: Array<{ hue: number; name: string }> = [
   { hue: 340, name: '玫红' },
 ]
 
-/** 渲染色板选色器；onPaletteChanged 在用户点击色块后调用（通常用于刷新会话列表） */
 export function renderPaletteSwatches(onPaletteChanged: () => void): void {
   const container = document.getElementById('settings-palette')
   if (container === null) return
@@ -134,7 +133,94 @@ export function renderPaletteSwatches(onPaletteChanged: () => void): void {
   }
 }
 
-// ── 设置面板内部状态 ───────────────────────────────────────────────────────
+// ── 快捷键系统 ────────────────────────────────────────────────────────────────
+
+export interface HotkeyDef {
+  id: string
+  label: string
+  defaultKey: string
+}
+
+export const DEFAULT_HOTKEYS: HotkeyDef[] = [
+  { id: 'cmd_palette',     label: '命令面板',     defaultKey: 'Ctrl+K'           },
+  { id: 'find_in_session', label: '会话内搜索',   defaultKey: 'Ctrl+F'           },
+  { id: 'close_tab',       label: '关闭标签',     defaultKey: 'Ctrl+W'           },
+  { id: 'refresh',         label: '刷新会话列表', defaultKey: 'F5'               },
+  { id: 'settings',        label: '打开外观设置', defaultKey: 'Ctrl+,'           },
+  { id: 'tab_prev',        label: '上一个标签',   defaultKey: 'Ctrl+Shift+Left'  },
+  { id: 'tab_next',        label: '下一个标签',   defaultKey: 'Ctrl+Shift+Right' },
+]
+
+function loadHotkeyBinds(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem('clio-hotkeys')
+    return raw !== null ? (JSON.parse(raw) as Record<string, string>) : {}
+  } catch { return {} }
+}
+
+function saveHotkeyBinds(binds: Record<string, string>): void {
+  localStorage.setItem('clio-hotkeys', JSON.stringify(binds))
+}
+
+export function getHotkeyBind(id: string): string {
+  const custom = loadHotkeyBinds()
+  if (custom[id] !== undefined) return custom[id]!
+  return DEFAULT_HOTKEYS.find(h => h.id === id)?.defaultKey ?? ''
+}
+
+function keyMatchesBind(e: KeyboardEvent, bind: string): boolean {
+  if (!bind) return false
+  const parts = bind.split('+')
+  const key = parts[parts.length - 1] ?? ''
+  const needCtrl  = parts.includes('Ctrl')
+  const needShift = parts.includes('Shift')
+  const needAlt   = parts.includes('Alt')
+  const ctrl = e.ctrlKey || e.metaKey
+  return ctrl === needCtrl &&
+    e.shiftKey === needShift &&
+    e.altKey === needAlt &&
+    (e.key === key ||
+     e.key.toLowerCase() === key.toLowerCase() ||
+     e.code === `Key${key.toUpperCase()}` ||
+     e.code === key)
+}
+
+export function matchHotkey(id: string, e: KeyboardEvent): boolean {
+  return keyMatchesBind(e, getHotkeyBind(id))
+}
+
+// ── 弹窗定位系统 ──────────────────────────────────────────────────────────────
+
+function positionPopover(btn: HTMLElement, pop: HTMLElement): void {
+  const r = btn.getBoundingClientRect()
+  const popW = pop.offsetWidth || 260
+  let left = r.left
+  if (left + popW > window.innerWidth - 10) left = window.innerWidth - popW - 10
+  if (left < 6) left = 6
+  pop.style.left = `${String(Math.round(left))}px`
+  pop.style.top = `${String(Math.round(r.bottom + 4))}px`
+}
+
+export function closeAllPopovers(): void {
+  for (const p of Array.from(document.querySelectorAll<HTMLElement>('.settings-popover'))) {
+    p.classList.remove('open')
+  }
+}
+
+function togglePopover(btnId: string, popId: string, onOpen?: () => void): void {
+  const btn = document.getElementById(btnId)
+  const pop = document.getElementById(popId)
+  if (btn === null || pop === null) return
+  const isOpen = pop.classList.contains('open')
+  closeAllPopovers()
+  if (!isOpen) {
+    pop.classList.add('open')
+    positionPopover(btn, pop)
+    onOpen?.()
+  }
+}
+
+// ── 设置面板内部状态 ──────────────────────────────────────────────────────────
 
 let _paletteChangedCallback: (() => void) | null = null
 
@@ -204,9 +290,6 @@ async function refreshServerStatus(): Promise<void> {
   }
 }
 
-// ── Claude Code 路径配置区块 ─────────────────────────────────────────────────
-
-/** 刷新 Claude 路径显示（打开设置面板 / 手动重新检测时调用） */
 export async function refreshClaudeStatus(): Promise<void> {
   const pathEl = document.getElementById('settings-claude-path')
   const hintEl = document.getElementById('settings-claude-hint')
@@ -214,8 +297,7 @@ export async function refreshClaudeStatus(): Promise<void> {
   try {
     const p = await invoke<string | null>('claude_get_path')
     if (p !== null && p !== '') {
-      pathEl.textContent = p
-      pathEl.title = p
+      pathEl.textContent = p; pathEl.title = p
       pathEl.className = 'settings-value conn-ok'
       if (hintEl !== null) hintEl.style.display = 'none'
     } else {
@@ -231,10 +313,7 @@ export async function refreshClaudeStatus(): Promise<void> {
 }
 
 function initClaudePathSection(promptDialog: (label: string, current: string) => Promise<string | null>): void {
-  const browseBtn = document.getElementById('settings-claude-browse')
-  const reprobeBtn = document.getElementById('settings-claude-reprobe')
-
-  browseBtn?.addEventListener('click', () => {
+  document.getElementById('settings-claude-browse')?.addEventListener('click', () => {
     void promptDialog('手动指定 claude 可执行文件路径：', '').then((input) => {
       if (input === null) return
       const p = input.trim()
@@ -250,88 +329,177 @@ function initClaudePathSection(promptDialog: (label: string, current: string) =>
         }
       }).catch((e: unknown) => {
         const pathEl = document.getElementById('settings-claude-path')
-        if (pathEl !== null) {
-          pathEl.textContent = `✗ ${String(e)}`
-          pathEl.className = 'settings-value conn-err'
-        }
+        if (pathEl !== null) { pathEl.textContent = `✗ ${String(e)}`; pathEl.className = 'settings-value conn-err' }
       })
     })
   })
-
-  reprobeBtn?.addEventListener('click', () => { void refreshClaudeStatus() })
+  document.getElementById('settings-claude-reprobe')?.addEventListener('click', () => { void refreshClaudeStatus() })
 }
+
+// ── 快捷键面板 ────────────────────────────────────────────────────────────────
+
+export function initHotkeysPanel(): void {
+  const list = document.getElementById('hotkeys-list')
+  if (list === null) return
+  const customBinds = loadHotkeyBinds()
+  list.innerHTML = ''
+  for (const hk of DEFAULT_HOTKEYS) {
+    const row = document.createElement('div')
+    row.className = 'hk-row'
+    const action = document.createElement('span')
+    action.className = 'hk-action'
+    action.textContent = hk.label
+    row.appendChild(action)
+    const bindEl = document.createElement('div')
+    bindEl.className = 'hk-bind'
+    bindEl.textContent = customBinds[hk.id] ?? hk.defaultKey
+    bindEl.title = '点击重新绑定 (Esc 取消)'
+    bindEl.addEventListener('click', () => {
+      if (bindEl.classList.contains('capturing')) return
+      bindEl.classList.add('capturing')
+      bindEl.textContent = '按下新快捷键…'
+      function onCapture(ev: KeyboardEvent): void {
+        ev.preventDefault(); ev.stopPropagation()
+        if (ev.key === 'Escape') {
+          bindEl.classList.remove('capturing')
+          bindEl.textContent = customBinds[hk.id] ?? hk.defaultKey
+          document.removeEventListener('keydown', onCapture, true); return
+        }
+        if (['Control', 'Shift', 'Alt', 'Meta'].includes(ev.key)) return
+        const parts: string[] = []
+        if (ev.ctrlKey || ev.metaKey) parts.push('Ctrl')
+        if (ev.shiftKey) parts.push('Shift')
+        if (ev.altKey) parts.push('Alt')
+        const key = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key
+        parts.push(key)
+        const newBind = parts.join('+')
+        const binds = loadHotkeyBinds()
+        if (newBind === hk.defaultKey) { delete binds[hk.id] } else { binds[hk.id] = newBind }
+        saveHotkeyBinds(binds)
+        customBinds[hk.id] = newBind
+        bindEl.textContent = newBind
+        bindEl.classList.remove('capturing')
+        document.removeEventListener('keydown', onCapture, true)
+      }
+      document.addEventListener('keydown', onCapture, true)
+    })
+    row.appendChild(bindEl)
+    list.appendChild(row)
+  }
+  const footer = document.createElement('div')
+  footer.className = 'hk-row'
+  footer.style.cssText = 'border-top:1px solid var(--border);margin-top:4px;padding-top:8px'
+  const resetBtn = document.createElement('button')
+  resetBtn.className = 'settings-btn-small'
+  resetBtn.textContent = '恢复默认'
+  resetBtn.style.marginLeft = 'auto'
+  resetBtn.addEventListener('click', () => { saveHotkeyBinds({}); initHotkeysPanel() })
+  footer.appendChild(resetBtn)
+  list.appendChild(footer)
+}
+
+// ── 公开接口 ──────────────────────────────────────────────────────────────────
 
 export interface SettingsCallbacks {
   onViewModeChange: (mode: 'clean' | 'full') => void
   onFilterUserOnlyChange: (val: boolean) => void
   loadSessions: () => void
   renderSessions: () => void
-  /** 弹出文本输入框（手动指定 claude 路径用） */
   promptDialog: (label: string, current: string) => Promise<string | null>
 }
 
 export function initSettingsPanel(cb: SettingsCallbacks): void {
   _paletteChangedCallback = cb.renderSessions
 
+  // 外观
   wireSettingsSelect('settings-theme', (val) => {
     appSettings.theme = val as 'dark' | 'light'
-    applyTheme(appSettings.theme)
-    saveSettings(appSettings)
+    applyTheme(appSettings.theme); saveSettings(appSettings)
   })
-
   const fontsizeSlider = document.getElementById('settings-fontsize') as HTMLInputElement | null
   fontsizeSlider?.addEventListener('input', () => {
     const size = parseInt(fontsizeSlider.value, 10)
-    appSettings.fontSize = size
-    applyFontSize(size)
+    appSettings.fontSize = size; applyFontSize(size)
     const valEl = document.getElementById('settings-fontsize-val')
     if (valEl !== null) valEl.textContent = `${String(size)}px`
     saveSettings(appSettings)
   })
-
   wireSettingsSelect('settings-font-sans', (val) => {
     appSettings.fontSans = val as AppSettings['fontSans']
-    applyFonts(appSettings)
-    saveSettings(appSettings)
+    applyFonts(appSettings); saveSettings(appSettings)
   })
-
   wireSettingsSelect('settings-font-mono', (val) => {
     appSettings.fontMono = val as AppSettings['fontMono']
-    applyFonts(appSettings)
-    saveSettings(appSettings)
+    applyFonts(appSettings); saveSettings(appSettings)
   })
 
+  // 会话
   wireSettingsGroup('settings-viewmode', (val) => {
     appSettings.viewMode = val as 'clean' | 'full'
-    cb.onViewModeChange(appSettings.viewMode)
-    saveSettings(appSettings)
+    cb.onViewModeChange(appSettings.viewMode); saveSettings(appSettings)
   })
-
   wireSettingsGroup('settings-filter', (val) => {
     appSettings.filterUserOnly = val === 'user'
     cb.onFilterUserOnlyChange(appSettings.filterUserOnly)
-    cb.loadSessions()
-    saveSettings(appSettings)
+    cb.loadSessions(); saveSettings(appSettings)
   })
-
   wireSettingsGroup('settings-archived', (val) => {
     appSettings.filterArchived = val === 'on'
-    saveSettings(appSettings)
-    cb.loadSessions()
+    saveSettings(appSettings); cb.loadSessions()
   })
 
-  // 常驻设置栏：初始化时同步一次 UI 与服务状态（不再有打开/关闭逻辑）
+  // 菜单栏各按钮
+  document.getElementById('sb-btn-appearance')?.addEventListener('click', (e) => {
+    e.stopPropagation(); syncSettingsUI()
+    togglePopover('sb-btn-appearance', 'sp-appearance')
+  })
+  document.getElementById('sb-btn-session')?.addEventListener('click', (e) => {
+    e.stopPropagation(); syncSettingsUI()
+    togglePopover('sb-btn-session', 'sp-session')
+  })
+  document.getElementById('sb-btn-palette')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    togglePopover('sb-btn-palette', 'sp-palette', () => {
+      if (_paletteChangedCallback !== null) renderPaletteSwatches(_paletteChangedCallback)
+    })
+  })
+  document.getElementById('sb-btn-service')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    togglePopover('sb-btn-service', 'sp-service', () => {
+      void refreshServerStatus(); void refreshClaudeStatus()
+    })
+  })
+  document.getElementById('sb-btn-hotkeys')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    togglePopover('sb-btn-hotkeys', 'sp-hotkeys', () => { initHotkeysPanel() })
+  })
+
+  // 点击外部关闭弹窗
+  document.addEventListener('click', (e) => {
+    const target = e.target as Node
+    const inPop = Array.from(document.querySelectorAll<HTMLElement>('.settings-popover'))
+      .some(p => p.contains(target))
+    const inMenubar = document.getElementById('menubar')?.contains(target) ?? false
+    if (!inPop && !inMenubar) closeAllPopovers()
+  })
+
+  // Ctrl+, 打开外观面板
+  document.addEventListener('keydown', (e) => {
+    if (matchHotkey('settings', e)) {
+      e.preventDefault(); syncSettingsUI()
+      togglePopover('sb-btn-appearance', 'sp-appearance')
+    }
+  })
+
+  // 状态栏点击 → 服务面板
+  document.getElementById('status-conn')?.addEventListener('click', () => {
+    togglePopover('sb-btn-service', 'sp-service', () => {
+      void refreshServerStatus(); void refreshClaudeStatus()
+    })
+  })
+
+  initClaudePathSection(cb.promptDialog)
   syncSettingsUI()
   void refreshServerStatus()
   void refreshClaudeStatus()
-
-  // Ctrl+, 聚焦设置栏第一个控件（常驻栏取代弹出面板）
-  document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
-      e.preventDefault()
-      const first = document.querySelector<HTMLSelectElement>('#settings-bar select, #settings-bar input')
-      first?.focus()
-    }
-  })
-  initClaudePathSection(cb.promptDialog)
 }

@@ -2,7 +2,7 @@
 // 通过 @tauri-apps/api/core invoke 与 Rust 后端通信
 
 import {
-  relativeTime, escapeHtml, cwdShort, sessionDisplayTitle,
+  relativeTime, escapeHtml, cwdShort, sessionDisplayTitle, classifyMessage,
 } from './pure.ts'
 import {
   getViewState, setActiveSessionId,
@@ -12,7 +12,7 @@ import {
 } from './session-view.ts'
 import {
   appSettings, tagColor, applyFonts, applyTheme, applyFontSize,
-  initSettingsPanel,
+  initSettingsPanel, matchHotkey,
 } from './settings.ts'
 import {
   VIRTUAL_CHUNK, appendMsg, fmtBytes, setViewMode,
@@ -842,12 +842,148 @@ msgArea.addEventListener('scroll', () => {
 
 // ── 视图模式切换（已迁移至设置面板；reRenderMessages 直接读取 appSettings.viewMode）──
 
+// ── 视图切换：消息 / 调用树 ────────────────────────────────────────────────
+
+const viewModeBar = document.getElementById('view-mode-bar') as HTMLElement | null
+const viewTabMessages = document.getElementById('view-tab-messages') as HTMLButtonElement | null
+const viewTabCalltree = document.getElementById('view-tab-calltree') as HTMLButtonElement | null
+const calltreeArea = document.getElementById('calltree-area') as HTMLElement | null
+// current right pane tracked implicitly via DOM classes
+
+/** 渲染调用树：Token 用量 + 系统提示 + 消息时间线（含失败轮次高亮） */
+function renderCallTree(): void {
+  if (calltreeArea === null) return
+  calltreeArea.innerHTML = ''
+  if (selectedId === null) {
+    calltreeArea.innerHTML = '<div class="msg-loading">请先选择一个会话</div>'
+    return
+  }
+  const st = vs()
+  const msgs = st.messages
+  const sid = selectedId
+
+  // ── Token 用量分布 ──
+  const tokTitle = document.createElement('div')
+  tokTitle.className = 'ct-section-title'
+  tokTitle.textContent = 'Token 用量'
+  calltreeArea.appendChild(tokTitle)
+  const tokBar = document.createElement('div')
+  tokBar.className = 'ct-token-bar'
+  tokBar.textContent = '加载中…'
+  calltreeArea.appendChild(tokBar)
+  void invoke<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number }>(
+    'get_usage', { sessionId: sid }
+  ).then((u) => {
+    if (sid !== selectedId) return
+    const total = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreationTokens
+    const fmt = (n: number): string => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+    const pct = (n: number): string => total > 0 ? `${Math.round(n / total * 100)}%` : '—'
+    const item = (label: string, n: number): string =>
+      `<span class="ct-token-item"><span class="ct-token-label">${label}</span><span class="ct-token-val">${fmt(n)}</span><span class="ct-token-pct">${pct(n)}</span></span>`
+    tokBar.innerHTML = `${item('输入', u.inputTokens)}·${item('输出', u.outputTokens)}·${item('缓存读', u.cacheReadTokens)}·${item('缓存写', u.cacheCreationTokens)}` +
+      `<span class="ct-token-item" style="margin-left:auto"><span class="ct-token-label">总计</span><span class="ct-token-val">${fmt(total)}</span></span>`
+  }).catch(() => {
+    if (sid !== selectedId) return
+    tokBar.textContent = 'Token 数据不可用'
+  })
+
+  // ── 系统提示（上下文注入）──
+  const sysMsgs = msgs.filter((m) => classifyMessage(m).kind === 'SysInjected')
+  if (sysMsgs.length > 0) {
+    const sysTitle = document.createElement('div')
+    sysTitle.className = 'ct-section-title'
+    sysTitle.textContent = `系统提示 / 上下文注入（${String(sysMsgs.length)} 条）`
+    calltreeArea.appendChild(sysTitle)
+    for (const m of sysMsgs.slice(0, 8)) {
+      const block = document.createElement('div')
+      block.className = 'ct-sys-block'
+      const header = document.createElement('div')
+      header.className = 'ct-sys-header'
+      const preview = m.content.replace(/\s+/g, ' ').slice(0, 90)
+      const label = () => `${block.classList.contains('open') ? '▼' : '▶'} ${preview}${m.content.length > 90 ? '…' : ''}（${String(m.content.length)} 字符）`
+      header.textContent = label()
+      const body = document.createElement('pre')
+      body.className = 'ct-sys-body'
+      body.textContent = m.content.slice(0, 3000) + (m.content.length > 3000 ? '\n…（已截断）' : '')
+      header.addEventListener('click', () => {
+        block.classList.toggle('open')
+        header.textContent = label()
+      })
+      block.appendChild(header)
+      block.appendChild(body)
+      calltreeArea.appendChild(block)
+    }
+  }
+
+  // ── 消息时间线 ──
+  const tlTitle = document.createElement('div')
+  tlTitle.className = 'ct-section-title'
+  tlTitle.textContent = `消息时间线（${String(msgs.length)} 条）`
+  calltreeArea.appendChild(tlTitle)
+
+  const stripToolTags = (s: string): string =>
+    s.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '[…]').replace(/\s+/g, ' ').trim()
+
+  for (const m of msgs) {
+    const cls = classifyMessage(m)
+    if (cls.kind === 'SysInjected') continue
+    const isFailed = m.content.includes('"isError":true') || m.content.includes('"is_error":true') ||
+      m.content.includes('"type":"error"')
+    const row = document.createElement('div')
+    row.className = `ct-msg-row ${m.type}${isFailed ? ' ct-failed' : ''}`
+
+    const roleEl = document.createElement('span')
+    roleEl.className = 'ct-msg-role'
+    const roleLabels: Record<string, string> = {
+      user: cls.kind === 'ToolResult' ? 'TOOL↩' : '用户',
+      assistant: cls.kind === 'ToolCall' ? 'TOOL→' : '助手',
+      system: '系统',
+    }
+    roleEl.textContent = roleLabels[m.type] ?? m.type
+    row.appendChild(roleEl)
+
+    const previewEl = document.createElement('span')
+    previewEl.className = 'ct-msg-preview'
+    const text = stripToolTags(m.content).slice(0, 120)
+    previewEl.textContent = isFailed ? `✗ ${text || '（失败）'}` : (text || '（无文本内容）')
+    if (isFailed) previewEl.style.color = 'var(--red)'
+    row.appendChild(previewEl)
+
+    // 每条消息 token 用量（extra.tokenUsage，来自适配器）
+    const extra = (m as unknown as Record<string, unknown>)['extra'] as Record<string, unknown> | undefined
+    const usage = extra?.['tokenUsage'] as { inputTokens?: number; outputTokens?: number } | undefined
+    if (usage !== undefined && (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) > 0) {
+      const tokEl = document.createElement('span')
+      tokEl.className = 'ct-msg-tokens'
+      const fmtN = (n: number | undefined): string => n !== undefined && n > 0 ? (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)) : '—'
+      tokEl.textContent = `↑${fmtN(usage.inputTokens)} ↓${fmtN(usage.outputTokens)}`
+      row.appendChild(tokEl)
+    }
+
+    calltreeArea.appendChild(row)
+  }
+}
+
+function switchRightPane(pane: 'messages' | 'calltree'): void {
+  viewTabMessages?.classList.toggle('active', pane === 'messages')
+  viewTabCalltree?.classList.toggle('active', pane === 'calltree')
+  msgArea.style.display = pane === 'messages' ? '' : 'none'
+  if (calltreeArea !== null) calltreeArea.classList.toggle('visible', pane === 'calltree')
+  if (pane === 'calltree') renderCallTree()
+  else updateScrollBottomBtn()
+}
+
+viewTabMessages?.addEventListener('click', () => { switchRightPane('messages') })
+viewTabCalltree?.addEventListener('click', () => { switchRightPane('calltree') })
+
 // ── 选中会话时维护标签页 / 搜索栏 ──────────────────────────────────────────
 
 const origSelectSession = selectSession
 selectSession = async (s: SessionSummaryDto): Promise<void> => {
   closeSearchBar()       // T2.10: 切换会话时关闭搜索栏
   pushTab(s)             // T2.10: 维护标签页
+  viewModeBar?.classList.add('visible')   // 选中会话后显示 消息/调用树 切换
+  switchRightPane('messages')             // 新会话默认回到消息视图
   await origSelectSession(s)
 }
 
@@ -866,7 +1002,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // F5 快捷键刷新
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'F5') { e.preventDefault(); void loadSessions() }
+    if (matchHotkey('refresh', e)) { e.preventDefault(); void loadSessions() }
   })
 
   // 3 秒自动刷新会话列表（不打断当前选中状态）
@@ -971,7 +1107,7 @@ document.getElementById('tab-ctx-close-others')?.addEventListener('click', () =>
 
 // Ctrl+W 关闭当前标签
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && (e.key === 'w' || e.key === 'W')) {
+  if (matchHotkey('close_tab', e)) {
     e.preventDefault()
     if (activeTabId !== null) removeTab(activeTabId)
   }
@@ -1096,7 +1232,7 @@ cmdInput.addEventListener('keydown', (e) => {
   }
 })
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); void openCmdPalette() }
+  if (matchHotkey('cmd_palette', e)) { e.preventDefault(); void openCmdPalette() }
 })
 
 // ── 会话内搜索（T2.10）Ctrl+F ─────────────────────────────────────────────
@@ -1192,7 +1328,7 @@ searchBarNext.addEventListener('click', () => {
 })
 searchBarClose.addEventListener('click', () => { closeSearchBar() })
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'f' && selectedId !== null) {
+  if (matchHotkey('find_in_session', e) && selectedId !== null) {
     e.preventDefault(); openSearchBar()
   }
 })

@@ -1394,66 +1394,179 @@
       margin-top: 2px;
       font-style: italic;
     }
-    /* ── 设置栏（水平常驻，替代弹出面板）── */
-    #settings-bar {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 0;
-      padding: 5px 12px;
+    /* ── 设置弹窗（各分类独立浮窗）── */
+    .settings-popover {
+      display: none;
+      position: fixed;
       background: var(--bg-alt);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-      row-gap: 5px;
+      border: 1px solid var(--border-mid);
+      border-radius: 10px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.28), 0 2px 8px rgba(0,0,0,0.18);
+      z-index: 2000;
+      min-width: 240px;
+      padding: 8px 0 10px;
     }
-    .sb-group {
+    .settings-popover.open { display: block; }
+    .sp-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--text-sub);
+      padding: 2px 14px 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4px;
+      user-select: none;
+    }
+    .sp-row {
       display: flex;
       align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-      padding: 0 8px;
+      padding: 5px 14px;
+      gap: 10px;
     }
-    .sb-group-label {
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--text-sub);
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      margin-right: 2px;
-    }
-    .sb-sep {
-      width: 1px;
-      height: 22px;
-      background: var(--border-mid);
-      opacity: 0.5;
-      flex-shrink: 0;
-    }
-    .sb-label {
-      font-size: 0.82rem;
+    .sp-label {
+      font-size: 0.84rem;
       color: var(--text-dim);
+      flex: 0 0 72px;
     }
-    .sb-select {
+    .sp-select {
       background: var(--bg-input);
       border: 1px solid var(--border-mid);
       color: var(--text);
-      border-radius: 4px;
-      padding: 2px 6px;
-      font-size: 0.82rem;
+      border-radius: 5px;
+      padding: 3px 7px;
+      font-size: 0.84rem;
       font-family: var(--font-sans);
       cursor: pointer;
       outline: none;
+      flex: 1;
     }
-    .sb-select:focus { border-color: var(--accent); }
-    .sb-slider {
-      width: 70px;
-      accent-color: var(--accent);
-    }
+    .sp-select:focus { border-color: var(--accent); }
+    .sb-slider { width: 80px; accent-color: var(--accent); }
     .sb-slider-val {
       font-size: 0.8rem;
       color: var(--text-dim);
       font-variant-numeric: tabular-nums;
-      min-width: 28px;
+      min-width: 30px;
     }
+    /* 快捷键面板 */
+    .sp-hotkeys-panel { min-width: 320px; }
+    .hk-row {
+      display: flex;
+      align-items: center;
+      padding: 5px 14px;
+      gap: 12px;
+      font-size: 0.84rem;
+    }
+    .hk-action { flex: 1; color: var(--text-dim); }
+    .hk-bind {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      padding: 2px 8px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-mid);
+      border-radius: 4px;
+      color: var(--text-muted);
+      cursor: pointer;
+      min-width: 100px;
+      text-align: center;
+      transition: border-color 0.1s, background 0.1s;
+    }
+    .hk-bind:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+    .hk-bind.capturing { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+    /* 视图切换标签（消息/调用树）*/
+    #view-mode-bar {
+      display: none;
+      align-items: center;
+      gap: 0;
+      padding: 0 16px;
+      background: var(--bg-alt);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      height: 32px;
+    }
+    #view-mode-bar.visible { display: flex; }
+    .view-tab {
+      padding: 0 14px;
+      height: 32px;
+      font-size: 0.88rem;
+      color: var(--text-dim);
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      font-family: var(--font-sans);
+      transition: color 0.1s, border-color 0.1s;
+    }
+    .view-tab:hover { color: var(--text); }
+    .view-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+    /* 调用树面板 */
+    #calltree-area {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      flex-direction: column;
+      gap: 2px;
+    }
+    #calltree-area.visible { display: flex; }
+    #calltree-area::-webkit-scrollbar { width: 6px; }
+    #calltree-area::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 3px; }
+    .ct-section-title {
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: var(--text-sub);
+      padding: 10px 0 6px;
+      flex-shrink: 0;
+    }
+    .ct-token-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      background: var(--bg-alt);
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .ct-token-item { display: flex; align-items: center; gap: 4px; font-size: 0.82rem; }
+    .ct-token-label { color: var(--text-sub); }
+    .ct-token-val { font-family: var(--font-mono); color: var(--text-muted); font-weight: 500; }
+    .ct-token-pct { font-size: 0.75rem; color: var(--text-sub); }
+    .ct-msg-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 5px;
+      font-size: 0.84rem;
+      flex-shrink: 0;
+      transition: background 0.1s;
+    }
+    .ct-msg-row:hover { background: var(--bg-hover); }
+    .ct-msg-row.ct-failed { background: color-mix(in srgb, var(--red) 8%, transparent); border-left: 2px solid var(--red); padding-left: 6px; }
+    .ct-msg-role { flex: 0 0 50px; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.3px; padding-top: 1px; }
+    .ct-msg-row.user .ct-msg-role { color: var(--sel); }
+    .ct-msg-row.assistant .ct-msg-role { color: var(--accent); }
+    .ct-msg-row.system .ct-msg-role { color: var(--text-sub); }
+    .ct-msg-preview { flex: 1; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+    .ct-msg-tokens { flex: 0 0 auto; font-size: 0.74rem; font-family: var(--font-mono); color: var(--text-sub); white-space: nowrap; }
+    .ct-sys-block { margin-bottom: 6px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex-shrink: 0; }
+    .ct-sys-header {
+      display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+      cursor: pointer; background: var(--bg-alt); font-size: 0.82rem; color: var(--text-dim); user-select: none;
+    }
+    .ct-sys-header:hover { background: var(--bg-hover); }
+    .ct-sys-body {
+      display: none; font-size: 0.8rem; font-family: var(--font-mono); color: var(--text-sub);
+      white-space: pre-wrap; word-break: break-all; padding: 8px 10px;
+      max-height: 240px; overflow-y: auto; background: var(--bg-code);
+    }
+    .ct-sys-block.open .ct-sys-body { display: block; }
     /* keep reused classes */
     .settings-toggle-group {
       display: flex;
@@ -1546,83 +1659,19 @@
       cursor: pointer;
     }
     .settings-btn-small:hover { background: var(--bg-hover); }
-    .settings-label {
-      font-size: 0.82rem;
-      color: var(--text-dim);
-      flex-shrink: 0;
-      margin-right: 4px;
-    }
   </style>
 </head>
 <body>
 
-  <!-- 菜单栏：应用标识 -->
+  <!-- 菜单栏：设置入口（各分类独立弹窗） -->
   <div id="menubar">
     <span class="menubar-title">clio</span>
     <div class="menu-spacer"></div>
-  </div>
-
-  <!-- 设置栏：常驻水平一排（不再弹出） -->
-  <div id="settings-bar">
-    <div class="sb-group">
-      <span class="sb-group-label">外观</span>
-      <label class="sb-label">主题</label>
-      <select id="settings-theme" class="sb-select">
-        <option value="dark">深色</option>
-        <option value="light">浅色</option>
-      </select>
-      <label class="sb-label">字号</label>
-      <input type="range" id="settings-fontsize" class="sb-slider" min="11" max="16" step="1" value="13" />
-      <span id="settings-fontsize-val" class="sb-slider-val">13px</span>
-      <select id="settings-font-sans" class="sb-select">
-        <option value="inter">Inter</option>
-        <option value="segoe">Segoe UI</option>
-        <option value="helvetica">Helvetica Neue</option>
-        <option value="yahei">微软雅黑</option>
-        <option value="pingfang">PingFang SC</option>
-        <option value="system">系统默认</option>
-      </select>
-      <select id="settings-font-mono" class="sb-select">
-        <option value="jetbrains">JetBrains Mono</option>
-        <option value="cascadia">Cascadia Code</option>
-        <option value="fira">Fira Code</option>
-        <option value="consolas">Consolas</option>
-        <option value="sourcecodepro">Source Code Pro</option>
-        <option value="courier">Courier New</option>
-      </select>
-    </div>
-    <div class="sb-sep"></div>
-    <div class="sb-group">
-      <span class="sb-group-label">会话</span>
-      <div class="settings-toggle-group" id="settings-viewmode">
-        <button data-val="clean">简洁</button>
-        <button data-val="full">完整</button>
-      </div>
-      <div class="settings-toggle-group" id="settings-filter">
-        <button data-val="user">仅用户</button>
-        <button data-val="all">全部</button>
-      </div>
-      <div class="settings-toggle-group" id="settings-archived">
-        <button data-val="off">隐藏归档</button>
-        <button data-val="on">含归档</button>
-      </div>
-    </div>
-    <div class="sb-sep"></div>
-    <div class="sb-group">
-      <span class="sb-group-label">标签色</span>
-      <div class="palette-swatches" id="settings-palette"></div>
-    </div>
-    <div class="sb-sep"></div>
-    <div class="sb-group sb-group-service">
-      <span class="sb-group-label">服务</span>
-      <span class="settings-value" id="settings-server-conn">检测中…</span>
-      <span class="settings-value" id="settings-server-version" style="margin-left:4px">—</span>
-      <span class="sb-label" style="margin-left:12px">Claude</span>
-      <span class="settings-value" id="settings-claude-path" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">检测中…</span>
-      <div id="settings-claude-hint" style="display:none"></div>
-      <button id="settings-claude-reprobe" class="settings-btn-small">重新检测</button>
-      <button id="settings-claude-browse" class="settings-btn-small">浏览…</button>
-    </div>
+    <button id="sb-btn-appearance" class="menu-item" title="主题 / 字体 (Ctrl+,)">外观</button>
+    <button id="sb-btn-session" class="menu-item" title="视图模式与过滤">会话</button>
+    <button id="sb-btn-palette" class="menu-item" title="标签配色">标签色</button>
+    <button id="sb-btn-service" class="menu-item" title="服务与路径检测">服务</button>
+    <button id="sb-btn-hotkeys" class="menu-item" title="快捷键绑定">快捷键</button>
   </div>
 
   <!-- 主体两栏 -->
@@ -1667,12 +1716,19 @@
         <button id="search-bar-next" title="下一个 (Enter)">↓</button>
         <button id="search-bar-close" title="关闭 (Esc)">×</button>
       </div>
+      <!-- 视图切换：消息 / 调用树 -->
+      <div id="view-mode-bar">
+        <button id="view-tab-messages" class="view-tab active" type="button">消息</button>
+        <button id="view-tab-calltree" class="view-tab" type="button">调用树</button>
+      </div>
       <div id="message-area">
         <div class="empty-state">
           <div class="hint">从左侧选择会话以查看消息记录</div>
           <div class="empty-state-sub">Ctrl+K 打开命令面板快速跳转</div>
         </div>
       </div>
+      <!-- 调用树面板（视图切换）-->
+      <div id="calltree-area"></div>
       <!-- 滚到底部浮动按钮 -->
       <button id="scroll-bottom-btn" class="scroll-bottom-btn" title="回到底部">↓</button>
     </div>
@@ -1742,6 +1798,105 @@
         <button class="input-modal-btn ok" id="input-modal-ok">确定</button>
       </div>
     </div>
+  </div>
+
+  <!-- 设置弹窗：外观 -->
+  <div id="sp-appearance" class="settings-popover">
+    <div class="sp-title">外观</div>
+    <div class="sp-row">
+      <span class="sp-label">主题</span>
+      <select id="settings-theme" class="sp-select">
+        <option value="dark">深色</option>
+        <option value="light">浅色</option>
+      </select>
+    </div>
+    <div class="sp-row">
+      <span class="sp-label">字号</span>
+      <input type="range" id="settings-fontsize" class="sb-slider" min="11" max="16" step="1" value="13" />
+      <span id="settings-fontsize-val" class="sb-slider-val">13px</span>
+    </div>
+    <div class="sp-row">
+      <span class="sp-label">界面字体</span>
+      <select id="settings-font-sans" class="sp-select">
+        <option value="inter">Inter</option>
+        <option value="segoe">Segoe UI</option>
+        <option value="helvetica">Helvetica Neue</option>
+        <option value="yahei">微软雅黑</option>
+        <option value="pingfang">PingFang SC</option>
+        <option value="system">系统默认</option>
+      </select>
+    </div>
+    <div class="sp-row">
+      <span class="sp-label">等宽字体</span>
+      <select id="settings-font-mono" class="sp-select">
+        <option value="jetbrains">JetBrains Mono</option>
+        <option value="cascadia">Cascadia Code</option>
+        <option value="fira">Fira Code</option>
+        <option value="consolas">Consolas</option>
+        <option value="sourcecodepro">Source Code Pro</option>
+        <option value="courier">Courier New</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 设置弹窗：会话 -->
+  <div id="sp-session" class="settings-popover">
+    <div class="sp-title">会话配置</div>
+    <div class="sp-row">
+      <span class="sp-label">视图模式</span>
+      <div class="settings-toggle-group" id="settings-viewmode">
+        <button data-val="clean">简洁</button>
+        <button data-val="full">完整</button>
+      </div>
+    </div>
+    <div class="sp-row">
+      <span class="sp-label">来源过滤</span>
+      <div class="settings-toggle-group" id="settings-filter">
+        <button data-val="user">仅用户</button>
+        <button data-val="all">全部</button>
+      </div>
+    </div>
+    <div class="sp-row">
+      <span class="sp-label">显示归档</span>
+      <div class="settings-toggle-group" id="settings-archived">
+        <button data-val="off">隐藏</button>
+        <button data-val="on">显示</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置弹窗：标签色 -->
+  <div id="sp-palette" class="settings-popover">
+    <div class="sp-title">标签配色</div>
+    <div class="sp-row" style="flex-wrap:wrap">
+      <div class="palette-swatches" id="settings-palette"></div>
+    </div>
+    <div class="sp-row" style="font-size:0.78rem;color:var(--text-sub);padding-top:2px">点击色块切换，至少保留一种颜色</div>
+  </div>
+
+  <!-- 设置弹窗：服务 -->
+  <div id="sp-service" class="settings-popover">
+    <div class="sp-title">服务状态</div>
+    <div class="sp-row">
+      <span class="sp-label">连接</span>
+      <span class="settings-value" id="settings-server-conn">检测中…</span>
+      <span class="settings-value" id="settings-server-version" style="margin-left:4px;font-size:0.8rem">—</span>
+    </div>
+    <div class="sp-row">
+      <span class="sp-label">Claude 路径</span>
+      <span class="settings-value" id="settings-claude-path" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.78rem">检测中…</span>
+    </div>
+    <div id="settings-claude-hint" style="display:none;padding:2px 14px 4px;font-size:0.78rem;color:var(--red)">未找到 Claude Code 可执行文件</div>
+    <div class="sp-row" style="gap:6px">
+      <button id="settings-claude-reprobe" class="settings-btn-small">重新检测</button>
+      <button id="settings-claude-browse" class="settings-btn-small">手动指定…</button>
+    </div>
+  </div>
+
+  <!-- 设置弹窗：快捷键 -->
+  <div id="sp-hotkeys" class="settings-popover sp-hotkeys-panel">
+    <div class="sp-title">快捷键</div>
+    <div id="hotkeys-list"></div>
   </div>
 
   <script type="module" src="./app.ts"></script>
