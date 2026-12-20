@@ -111,6 +111,7 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     // 导出
     export_html_failed: '导出 HTML 失败',
     export_jsonl_failed: '导出 JSONL 失败',
+    exported_to: '已导出到 {path}',
     // 标签弹窗
     tag_modal_label: '编辑标签',
     tag_empty_hint: '暂无标签',
@@ -263,6 +264,7 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     // export
     export_html_failed: 'HTML export failed',
     export_jsonl_failed: 'JSONL export failed',
+    exported_to: 'Exported to {path}',
     // tag modal
     tag_modal_label: 'Edit Tags',
     tag_empty_hint: 'No tags',

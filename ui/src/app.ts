@@ -96,6 +96,19 @@ const cmdResults = document.getElementById('cmd-results') as HTMLElement
 
 // T3.2 全局搜索 → 已合并至侧栏全文搜索（searchFullText）
 
+// ── Toast 通知（轻量无依赖）──────────────────────────────────────────────────
+function showToast(msg: string, type: 'info' | 'error' = 'info'): void {
+  const el = document.createElement('div')
+  el.className = `app-toast app-toast-${type}`
+  el.textContent = msg
+  document.body.appendChild(el)
+  requestAnimationFrame(() => el.classList.add('app-toast-show'))
+  setTimeout(() => {
+    el.classList.remove('app-toast-show')
+    setTimeout(() => el.remove(), 300)
+  }, type === 'error' ? 5000 : 3000)
+}
+
 // 滚到底部浮动按钮 DOM
 const scrollBottomBtn = document.getElementById('scroll-bottom-btn') as HTMLButtonElement
 
@@ -757,22 +770,17 @@ document.getElementById('ctx-export-html')?.addEventListener('click', async () =
   hideCtxMenu()
   if (target === null) return
   try {
-    // 全量导出：count 足够大以覆盖所有消息（Rust 侧 get_last_messages 有 totalCount）
     const page = await invoke<{ messages: Array<{ type: string; content: string; timestamp: number }>; totalCount?: number }>(
       'get_last_messages', { sessionId: target.sessionId, count: 999999 }
     )
     const html = buildExportHtml(target, page.messages)
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `clio-${target.sessionId.slice(0, 8)}.html`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    const result = await invoke<{ ok: boolean; path: string }>(
+      'export_session_html', { sessionId: target.sessionId, html }
+    )
+    if (result.ok) showToast(t('exported_to', { path: result.path }))
   } catch (e) {
-    console.error(t('export_html_failed'), e)
+    showToast(t('export_html_failed'), 'error')
+    console.error(e)
   }
 })
 
@@ -783,20 +791,13 @@ document.getElementById('ctx-export-jsonl')?.addEventListener('click', async () 
   hideCtxMenu()
   if (target === null) return
   try {
-    const b64 = await invoke<string>('get_session_raw', { sessionId: target.sessionId })
-    // base64 → Uint8Array → Blob
-    const binary = atob(b64)
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-    const blob = new Blob([bytes], { type: 'application/x-ndjson' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${target.sessionId}.jsonl`
-    a.click()
-    URL.revokeObjectURL(url)
+    const result = await invoke<{ ok: boolean; path: string }>(
+      'export_session_jsonl', { sessionId: target.sessionId }
+    )
+    if (result.ok) showToast(t('exported_to', { path: result.path }))
   } catch (e) {
-    console.error(t('export_jsonl_failed'), e)
+    showToast(t('export_jsonl_failed'), 'error')
+    console.error(e)
   }
 })
 

@@ -1699,6 +1699,29 @@
       cursor: pointer;
     }
     .settings-btn-small:hover { background: var(--bg-hover); }
+    /* ── Toast 通知 ── */
+    .app-toast {
+      position: fixed;
+      bottom: 36px;
+      left: 50%;
+      transform: translate(-50%, 12px);
+      background: var(--bg-alt);
+      border: 1px solid var(--border-mid);
+      border-left: 3px solid var(--accent);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.35);
+      opacity: 0;
+      transition: opacity 0.25s, transform 0.25s;
+      z-index: 5000;
+      max-width: 70vw;
+      word-break: break-all;
+      pointer-events: none;
+    }
+    .app-toast-error { border-left-color: var(--red); }
+    .app-toast-show { opacity: 1; transform: translate(-50%, 0); }
   </style>
 </head>
 <body>

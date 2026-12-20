@@ -124,6 +124,46 @@ pub async fn get_session_raw(
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+// ── 导出（写入用户「下载」目录，绕过 WebView 的 Blob 下载限制）───────────────
+
+/// 会话 id → 文件名安全前缀（uuid 截前 8 位；非 uuid 时整体清洗）
+fn export_stem(session_id: &str) -> String {
+    let cleaned: String = session_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let stem: String = cleaned.chars().take(8).collect();
+    if stem.is_empty() { "session".to_string() } else { stem }
+}
+
+fn downloads_dir() -> Result<std::path::PathBuf, String> {
+    dirs::download_dir().ok_or_else(|| "cannot resolve downloads directory".to_string())
+}
+
+/// 导出 HTML：前端渲染好的完整 HTML 字符串由后端落盘，返回绝对路径
+#[tauri::command]
+pub async fn export_session_html(
+    session_id: String,
+    html: String,
+) -> Result<serde_json::Value, String> {
+    let path = downloads_dir()?.join(format!("clio-{}.html", export_stem(&session_id)));
+    std::fs::write(&path, html.into_bytes()).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true, "path": path.display().to_string() }))
+}
+
+/// 导出原始 JSONL：复制会话源文件到「下载」目录，返回绝对路径
+#[tauri::command]
+pub async fn export_session_jsonl(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<serde_json::Value, String> {
+    let src = state
+        .store
+        .session_file_path(&session_id)
+        .map_err(|e| e.to_string())?;
+    let bytes = state.storage.read_file(&src).await.map_err(|e| e.to_string())?;
+    let path = downloads_dir()?.join(format!("clio-{}.jsonl", export_stem(&session_id)));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true, "path": path.display().to_string() }))
+}
+
 // ── 元数据写入 ────────────────────────────────────────────────────────────────
 
 #[tauri::command]
