@@ -307,6 +307,22 @@ function msgColor(type: string): string {
   return 'system'
 }
 
+const ICON_COPY = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="5.4" y="5.4" width="8.1" height="8.1" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M10.6 5.2V3.9a1.4 1.4 0 0 0-1.4-1.4H3.9A1.4 1.4 0 0 0 2.5 3.9v5.3a1.4 1.4 0 0 0 1.4 1.4h1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'
+const ICON_CHECK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 8.6l3.2 3.2L13 4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+/** 折叠后显示的一行摘要：优先正文，其次工具名；去掉常见 Markdown 记号 */
+function plainPreview(raw: string): string {
+  const parts = parseContentParts(raw)
+  const text = parts.filter((p) => p.kind === 'text').map((p) => p.text).join(' ')
+  const base = text.trim() !== '' ? text : parts.map((p) => p.toolName ?? '').filter(Boolean).join(' ')
+  return base
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[`*_~>#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140)
+}
+
 /** 渲染单条消息 DOM */
 export function renderMessage(m: ViewMessage): HTMLElement | null {
   const rawContent = typeof m.content === 'string' ? m.content : ''
@@ -367,7 +383,6 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   collapseBtn.type = 'button'
   collapseBtn.title = '折叠/展开消息 (单击)'
   collapseBtn.textContent = '▾'
-  header.appendChild(collapseBtn)
 
   bodyWrap.appendChild(header)
 
@@ -377,10 +392,37 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   renderBodyWithMode(contentDiv, m.content, _viewMode)
   bodyWrap.appendChild(contentDiv)
 
+  // 折叠后的一行摘要
+  const preview = document.createElement('div')
+  preview.className = 'msg-preview'
+  bodyWrap.appendChild(preview)
+
+  // header 右侧操作区：复制 + 折叠（悬停显示）
+  const actions = document.createElement('div')
+  actions.className = 'msg-actions'
+  const copyBtn = document.createElement('button')
+  copyBtn.className = 'msg-action-btn'
+  copyBtn.type = 'button'
+  copyBtn.title = t('copy_message')
+  copyBtn.innerHTML = ICON_COPY
+  copyBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const text = (contentDiv.textContent ?? '').trim()
+    if (text === '') return
+    void navigator.clipboard.writeText(text).then(() => {
+      copyBtn.classList.add('copied')
+      copyBtn.innerHTML = ICON_CHECK
+      setTimeout(() => { copyBtn.classList.remove('copied'); copyBtn.innerHTML = ICON_COPY }, 1200)
+    })
+  })
+  actions.append(copyBtn, collapseBtn)
+  header.appendChild(actions)
+
   // 折叠交互
   collapseBtn.addEventListener('click', (e) => {
     e.stopPropagation()
     const collapsed = div.classList.toggle('msg-collapsed')
+    if (collapsed && preview.textContent === '') preview.textContent = plainPreview(m.content)
     collapseBtn.textContent = collapsed ? '▸' : '▾'
     collapseBtn.title = collapsed ? '展开消息' : '折叠消息'
   })

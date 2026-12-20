@@ -229,6 +229,7 @@ function positionPopover(btn: HTMLElement, pop: HTMLElement): void {
 export function closeAllPopovers(): void {
   for (const p of Array.from(document.querySelectorAll<HTMLElement>('.settings-popover'))) {
     p.classList.remove('open')
+    document.getElementById(p.id.replace(/^sp-/, 'sb-btn-'))?.classList.remove('open')
   }
 }
 
@@ -240,6 +241,7 @@ function togglePopover(btnId: string, popId: string, onOpen?: () => void): void 
   closeAllPopovers()
   if (!isOpen) {
     pop.classList.add('open')
+    btn.classList.add('open')
     positionPopover(btn, pop)
     onOpen?.()
   }

@@ -12,7 +12,7 @@ import {
 } from './session-view.ts'
 import {
   appSettings, tagColor, applyFonts, applyTheme, applyFontSize,
-  initSettingsPanel, matchHotkey,
+  initSettingsPanel, matchHotkey, closeAllPopovers,
 } from './settings.ts'
 import {
   VIRTUAL_CHUNK, appendMsg, fmtBytes, setViewMode,
@@ -148,15 +148,44 @@ function sessionTitle(s: SessionSummaryDto): string {
   return sessionDisplayTitle(s)
 }
 
-/** meta 行统一重绘（从 dataset 读各段，多个异步回调都调这个，不互相覆盖） */
+/** 会话头信息胶囊统一重绘（从 dataset 读各段，多个异步回调都调这个，不互相覆盖） */
 function renderMetaEl(el: HTMLElement): void {
-  const parts: string[] = []
-  if (el.dataset['start']) parts.push(el.dataset['start'])
-  if (el.dataset['mod'])   parts.push(el.dataset['mod'])
-  if (el.dataset['size'])  parts.push(el.dataset['size'])
-  if (el.dataset['count']) parts.push(el.dataset['count'])
-  if (el.dataset['token']) parts.push(el.dataset['token'])
-  el.textContent = parts.join(' · ')
+  const segs: Array<[string, string, string]> = []
+  const add = (key: string, label: string, cls = ''): void => {
+    const v = el.dataset[key]
+    if (v !== undefined && v !== '') segs.push([label, v, cls])
+  }
+  add('start', t('meta_start'))
+  add('mod', t('meta_last_active'))
+  add('size', t('meta_size'))
+  add('count', t('meta_count'))
+  add('token', t('meta_tokens'), ' tok')
+  el.textContent = ''
+  for (const [k, v, cls] of segs) {
+    const chip = document.createElement('span')
+    chip.className = `sh-chip${cls}`
+    const ks = document.createElement('span')
+    ks.className = 'sh-chip-k'
+    ks.textContent = k
+    const vs = document.createElement('span')
+    vs.className = 'sh-chip-v'
+    vs.textContent = v
+    chip.append(ks, vs)
+    el.appendChild(chip)
+  }
+}
+
+/** 会话按最后活动时间分组（列表已按 lastModified 降序，分组随首条变化插入）*/
+function sessionGroupKey(ms: number): string {
+  const now = new Date()
+  const dayMs = 86_400_000
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  if (ms >= startOfToday) return 'session_group_today'
+  if (ms >= startOfToday - dayMs) return 'session_group_yesterday'
+  const dow = (now.getDay() + 6) % 7 // 周一 = 0
+  if (ms >= startOfToday - dow * dayMs) return 'session_group_week'
+  if (ms >= new Date(now.getFullYear(), now.getMonth(), 1).getTime()) return 'session_group_month'
+  return 'session_group_older'
 }
 
 // ── 会话列表渲染 ───────────────────────────────────────────────────────────
@@ -167,7 +196,16 @@ function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, stri
     sessionList.innerHTML = `<li class="session-empty">${t('no_sessions')}</li>`
     return
   }
+  let lastGroup = ''
   for (const s of list) {
+    const group = sessionGroupKey(s.lastModified)
+    if (group !== lastGroup) {
+      lastGroup = group
+      const head = document.createElement('li')
+      head.className = 'session-group'
+      head.textContent = t(group)
+      sessionList.appendChild(head)
+    }
     const li = document.createElement('li')
     const isActive = (Date.now() - s.lastModified) < 60_000
     li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '') + (isActive ? ' active' : '')
@@ -182,6 +220,9 @@ function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, stri
     const originBadge = !s.isHumanInitiated
       ? '<span class="session-origin-badge" title="非用户直接发起（工具/子代理/API）">API</span>'
       : ''
+    const branchHtml = s.gitBranch !== null && s.gitBranch !== ''
+      ? `<span class="session-branch" title="Git 分支：${escapeHtml(s.gitBranch)}">${escapeHtml(s.gitBranch)}</span>`
+      : ''
     const activeDot = isActive
       ? '<span class="session-active-dot" title="活跃中（60s内有修改）"></span>'
       : ''
@@ -194,10 +235,13 @@ function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, stri
         ${activeDot}<span class="session-title">${escapeHtml(sessionTitle(s))}</span>
         <span class="session-time session-modified">${relativeTime(s.lastModified)}</span>
       </div>
-      <div class="session-cwd" title="${escapeHtml(s.cwd)}">${escapeHtml(cwd)}</div>
+      <div class="session-sub">
+        <span class="session-cwd" title="${escapeHtml(s.cwd)}">${escapeHtml(cwd)}</span>
+        <span class="session-start" title="开始时间">${startStr}</span>
+      </div>
       ${snippetHtml}
       <div class="session-meta">
-        <span class="session-time">${startStr}</span>
+        ${branchHtml}
         ${originBadge}
         ${s.tags.map((t) => `<span class="session-tag" style="${tagColor(t)}">${escapeHtml(t)}</span>`).join('')}
       </div>
@@ -320,53 +364,21 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
   const title = sessionTitle(s)
   headerTitle.textContent = title
   headerTitle.title = title
+  headerTitle.classList.remove('is-empty')
   headerCwd.textContent = s.cwd
   headerCwd.title = s.cwd
 
-  // 更新 info bar：开始时间 + 最后修改 + 标签
-  const infoBar = document.getElementById('session-info-bar')
-  if (infoBar !== null) {
-    const startFmt = new Intl.DateTimeFormat('zh-CN', {
+  // 更新会话头信息胶囊（统一用 dataset 存各段，避免多个异步回调相互覆盖）
+  const metaEl = document.getElementById('session-header-meta')
+  if (metaEl !== null) {
+    const startStr = new Intl.DateTimeFormat('zh-CN', {
       year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit',
       hour12: false, timeZone: DISPLAY_TZ,
     }).format(new Date(s.createdAt)).replace(/\//g, '-')
-    const tagHtml = s.tags.length > 0
-      ? s.tags.map((t) =>
-          `<span class="session-info-tag" data-sid="${escapeHtml(s.sessionId)}" title="点击编辑标签">${escapeHtml(t)}</span>`
-        ).join('')
-      : `<span class="session-info-tag session-info-tag-empty" data-sid="${escapeHtml(s.sessionId)}" title="点击设置标签">+ 标签</span>`
-    infoBar.innerHTML = `
-      <span class="session-info-item"><span class="session-info-label">开始</span><span class="session-info-value">${startFmt}</span></span>
-      <span class="session-info-item"><span class="session-info-label">修改</span><span class="session-info-value">${relativeTime(s.lastModified)}</span></span>
-      <span class="session-info-item">${tagHtml}</span>
-    `
-    // 标签 pill 点击 → 触发标签编辑
-    for (const pill of Array.from(infoBar.querySelectorAll<HTMLElement>('.session-info-tag'))) {
-      pill.addEventListener('click', () => {
-        ctxTarget = s
-        const current = s.tags.join(', ')
-        void showInputDialog(t('tag_dialog_label'), current).then((tag) => {
-          if (tag !== null) {
-            const value = tag.trim() !== '' ? tag.trim() : null
-            void invoke('tag_session', { sessionId: s.sessionId, tag: value }).then(() => { void loadSessions() })
-          }
-        })
-      })
-    }
-  }
-  headerCwd.title = s.cwd
-  // 更新会话元信息行（统一用 dataset 存各段，避免多个异步回调相互覆盖）
-  const metaEl = document.getElementById('session-header-meta')
-  if (metaEl !== null) {
-    const startStr = new Intl.DateTimeFormat('zh-CN', {
-      month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit',
-      hour12: false, timeZone: DISPLAY_TZ,
-    }).format(new Date(s.createdAt)).replace(/\//g, '-')
     const modStr = relativeTime(s.lastModified)
-    metaEl.dataset['start'] = `开始 ${startStr}`
-    metaEl.dataset['mod']   = `最后活动 ${modStr}`
+    metaEl.dataset['start'] = startStr
+    metaEl.dataset['mod']   = modStr
     metaEl.dataset['size']  = fmtBytes(s.fileSize)
     metaEl.dataset['count'] = ''
     metaEl.dataset['token'] = ''
@@ -401,9 +413,9 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
   if (s.sessionId !== selectedId) return
   initFromTailPage(st, page)
 
-  // 更新 meta 行的总消息数（由 get_last_messages 的 totalCount 触发）
+  // 更新 meta 胶囊的消息条数（由 get_last_messages 的 totalCount 触发）
   if (metaEl !== null && page.totalCount !== undefined) {
-    metaEl.dataset['count'] = `${String(page.totalCount)} 条`
+    metaEl.dataset['count'] = String(page.totalCount)
     renderMetaEl(metaEl)
   }
 
@@ -1296,6 +1308,26 @@ document.addEventListener('keydown', (e) => {
   if (matchHotkey('find_in_session', e) && selectedId !== null) {
     e.preventDefault(); openSearchBar()
   }
+})
+
+// ── 菜单栏 / 会话头快捷入口 ────────────────────────────────────────────────
+document.getElementById('mb-btn-find')?.addEventListener('click', () => {
+  closeAllPopovers()
+  if (selectedId !== null) { switchRightPane('messages'); openSearchBar() }
+  else showToast(t('select_session'))
+})
+document.getElementById('mb-btn-cmd')?.addEventListener('click', () => {
+  closeAllPopovers()
+  void openCmdPalette()
+})
+document.getElementById('sh-btn-find')?.addEventListener('click', () => {
+  if (selectedId !== null) { switchRightPane('messages'); openSearchBar() }
+})
+document.getElementById('sh-btn-cwd')?.addEventListener('click', () => {
+  const cwd = headerCwd.title !== '' ? headerCwd.title : headerCwd.textContent ?? ''
+  if (cwd === '') return
+  void navigator.clipboard.writeText(cwd).then(() => { showToast(t('copied')) })
+    .catch(() => { showToast(t('loading_failed'), 'error') })
 })
 
 // ── 全文搜索（侧栏，合并自 T3.2 全局搜索）────────────────────────────────────

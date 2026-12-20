@@ -87,6 +87,23 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     // 视图切换
     view_messages: '消息',
     view_calltree: '调用树',
+    // 菜单栏右侧快捷入口
+    find_in_session: '在会话中搜索 (Ctrl+F)',
+    cmd_palette_btn: '命令面板 (Ctrl+K)',
+    copy_cwd: '复制工作目录',
+    copy_message: '复制消息内容',
+    // 会话头信息胶囊
+    meta_start: '开始',
+    meta_last_active: '最后活动',
+    meta_size: '大小',
+    meta_count: '消息',
+    meta_tokens: 'Token',
+    // 侧栏会话分组
+    session_group_today: '今天',
+    session_group_yesterday: '昨天',
+    session_group_week: '本周',
+    session_group_month: '本月',
+    session_group_older: '更早',
     // 调用树
     calltree_tokens: 'Token 用量',
     calltree_injection: '上下文注入 ({n} 条)',
@@ -135,6 +152,8 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     calltree_stat_tokens: 'Token',
     calltree_stats_title: '工具统计',
     calltree_stats_sub: '{kinds} 种 · {calls} 次调用',
+    calltree_stats_more: '显示全部 {n} 种工具',
+    calltree_stats_less: '仅显示前 {n} 种',
     calltree_calls: '{n} 次',
     calltree_errors_n: '{n} 失败',
     calltree_showing: '显示 {a} / {b} 个节点',
@@ -287,6 +306,23 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     // view tabs
     view_messages: 'Messages',
     view_calltree: 'Call Tree',
+    // menubar quick actions
+    find_in_session: 'Find in session (Ctrl+F)',
+    cmd_palette_btn: 'Command palette (Ctrl+K)',
+    copy_cwd: 'Copy working directory',
+    copy_message: 'Copy message text',
+    // session header chips
+    meta_start: 'Start',
+    meta_last_active: 'Last active',
+    meta_size: 'Size',
+    meta_count: 'Messages',
+    meta_tokens: 'Tokens',
+    // sidebar session groups
+    session_group_today: 'Today',
+    session_group_yesterday: 'Yesterday',
+    session_group_week: 'This week',
+    session_group_month: 'This month',
+    session_group_older: 'Older',
     // call tree
     calltree_tokens: 'Token Usage',
     calltree_injection: 'Context Injection ({n})',
@@ -335,6 +371,8 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     calltree_stat_tokens: 'Tokens',
     calltree_stats_title: 'Tool stats',
     calltree_stats_sub: '{kinds} kinds · {calls} calls',
+    calltree_stats_more: 'Show all {n} tools',
+    calltree_stats_less: 'Show top {n} only',
     calltree_calls: '{n}×',
     calltree_errors_n: '{n} failed',
     calltree_showing: 'Showing {a} / {b} nodes',

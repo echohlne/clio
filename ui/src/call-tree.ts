@@ -37,6 +37,9 @@ export interface CallTreeHost {
 /** 单次拉取的消息上限（超大会话只取尾部，避免渲染层内存爆掉） */
 const MAX_MESSAGES = 20_000
 
+/** 工具统计面板默认只显示调用次数最多的前 N 种工具（首屏压缩）*/
+const STATS_TOP = 5
+
 /**
  * 时间戳可信区间：2001-09-09 ~ 2096-10-02（毫秒）。
  * JSONL 里有些条目没有 timestamp（Rust 侧解析成 0），也有秒级时间戳的来源；
@@ -506,6 +509,7 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
   const expanded = new Set<number>()
   let sysExpanded = false
   let statsOpen = true
+  let statsAll = false
   let seq = 0
   let appendToken = 0
 
@@ -679,39 +683,39 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     return bar
   }
 
-  // ── 概览卡片 + Token 分布 ──
+  // ── 概览（单行 KPI）+ Token 分布 ──
   function buildOverview(sid: string, lastModified: number): HTMLElement {
     const m = model
     const wrap = el('div', 'tl-overview')
     if (m === null) return wrap
 
-    const cards = el('div', 'tl-cards')
-    const card = (value: string, label: string, cls: string): HTMLElement => {
-      const c = el('div', `tl-card ${cls}`)
-      c.appendChild(el('div', 'tl-card-val', value))
-      c.appendChild(el('div', 'tl-card-lbl', label))
-      cards.appendChild(c)
+    const kpis = el('div', 'tl-kpis')
+    const kpi = (value: string, label: string, cls: string): HTMLElement => {
+      const c = el('div', `tl-kpi ${cls}`)
+      c.appendChild(el('span', 'tl-kpi-val', value))
+      c.appendChild(el('span', 'tl-kpi-lbl', label))
+      kpis.appendChild(c)
       return c
     }
-    card(String(m.turns.length), t('calltree_stat_turns'), 'accent')
-    card(String(m.totalTools), t('calltree_stat_tools'), '')
-    card(String(m.totalErrors), t('calltree_stat_errors'), m.totalErrors > 0 ? 'err' : 'dim')
-    card(fmtDur(m.totalDurMs) || '—', t('calltree_stat_duration'), '')
-    card(String(m.msgCount), t('calltree_stat_messages'), '')
-    const tokCard = card('…', t('calltree_stat_tokens'), 'tok')
-    wrap.appendChild(cards)
+    kpi(String(m.turns.length), t('calltree_stat_turns'), 'accent')
+    kpi(String(m.totalTools), t('calltree_stat_tools'), '')
+    kpi(String(m.totalErrors), t('calltree_stat_errors'), m.totalErrors > 0 ? 'err' : 'dim')
+    kpi(fmtDur(m.totalDurMs) || '—', t('calltree_stat_duration'), '')
+    kpi(String(m.msgCount), t('calltree_stat_messages'), '')
+    const tokKpi = kpi('…', t('calltree_stat_tokens'), 'tok')
+    wrap.appendChild(kpis)
 
     const tokBar = el('div', 'tl-tokbar')
     wrap.appendChild(tokBar)
 
     void loadUsage(sid, lastModified).then((u) => {
       if (u === null) {
-        tokCard.querySelector('.tl-card-val')!.textContent = '—'
+        tokKpi.querySelector('.tl-kpi-val')!.textContent = '—'
         tokBar.remove()
         return
       }
       const total = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreationTokens
-      tokCard.querySelector('.tl-card-val')!.textContent = fmtTok(total)
+      tokKpi.querySelector('.tl-kpi-val')!.textContent = fmtTok(total)
       tokBar.innerHTML = ''
       const track = el('div', 'tl-tokbar-track')
       const segs: Array<[string, number, string]> = [
@@ -765,7 +769,8 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     }
     panel.appendChild(head)
 
-    statsBody = el('div', 'tl-panel-body')
+    const body = el('div', 'tl-panel-body')
+    statsBody = body
     const colHead = el('div', 'tl-stat-row tl-stat-head')
     colHead.appendChild(el('span', 'tl-stat-name', t('calltree_col_tool')))
     colHead.appendChild(el('span', 'tl-stat-bar'))
@@ -773,12 +778,14 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     colHead.appendChild(el('span', 'tl-stat-num', t('calltree_col_total')))
     colHead.appendChild(el('span', 'tl-stat-num', t('calltree_col_avg')))
     colHead.appendChild(el('span', 'tl-stat-num', t('calltree_col_err')))
-    statsBody.appendChild(colHead)
-    const maxCount = m?.toolStats[0]?.count ?? 1
-    for (const s of m?.toolStats ?? []) {
+    body.appendChild(colHead)
+    const stats = m?.toolStats ?? []
+    const maxCount = stats[0]?.count ?? 1
+    stats.forEach((s, i) => {
       const row = el('button', 'tl-stat-row')
       row.type = 'button'
       row.dataset['tool'] = s.name
+      if (i >= STATS_TOP) row.classList.add('tl-stat-extra')
       row.title = t('calltree_filter_by_tool')
       const name = el('span', 'tl-stat-name')
       name.innerHTML = svgIcon(iconKeyForTool(s.name), 'tl-ico')
@@ -801,24 +808,46 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
         syncStatsActive()
         refresh()
       })
-      statsBody.appendChild(row)
+      body.appendChild(row)
+    })
+    if (stats.length > STATS_TOP) {
+      const more = el('button', 'tl-stat-more')
+      more.type = 'button'
+      more.addEventListener('click', () => {
+        statsAll = !statsAll
+        syncStatsActive()
+      })
+      body.appendChild(more)
     }
-    statsBody.style.display = statsOpen ? '' : 'none'
-    panel.appendChild(statsBody)
+    body.style.display = statsOpen ? '' : 'none'
+    panel.appendChild(body)
 
     head.addEventListener('click', () => {
       statsOpen = !statsOpen
       chev.textContent = statsOpen ? '▾' : '▸'
-      if (statsBody) statsBody.style.display = statsOpen ? '' : 'none'
+      body.style.display = statsOpen ? '' : 'none'
     })
     syncStatsActive()
     return panel
   }
 
+  /** 同步统计面板：高亮当前过滤工具 + 控制 Top N 之外行的显隐 */
   function syncStatsActive(): void {
     if (statsBody === null) return
+    let total = 0
     for (const row of Array.from(statsBody.querySelectorAll<HTMLElement>('.tl-stat-row'))) {
-      row.classList.toggle('active', row.dataset['tool'] === filter.tool)
+      const tool = row.dataset['tool']
+      if (tool === undefined) continue // 表头行
+      total++
+      const active = tool === filter.tool
+      row.classList.toggle('active', active)
+      row.style.display = (statsAll || active || !row.classList.contains('tl-stat-extra')) ? '' : 'none'
+    }
+    const more = statsBody.querySelector<HTMLElement>('.tl-stat-more')
+    if (more !== null) {
+      more.textContent = statsAll
+        ? t('calltree_stats_less', { n: STATS_TOP })
+        : t('calltree_stats_more', { n: total })
     }
   }
 

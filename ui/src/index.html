@@ -1908,19 +1908,216 @@
     }
     .app-toast-error { border-left-color: var(--red); }
     .app-toast-show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* ══════════════════════════════════════════════════════════════════════
+       UI 优化 v2：菜单栏 / 会话头 / 消息视图 / 侧栏列表 / 调用树首屏
+       （追加在文件末尾，同名选择器以此处为准）
+       ══════════════════════════════════════════════════════════════════════ */
+
+    /* ── 菜单栏 ── */
+    #menubar { height: 34px; padding: 0 10px; gap: 2px; }
+    .menubar-brand { display: inline-flex; align-items: center; gap: 7px; padding: 0 4px 0 2px; user-select: none; }
+    .menubar-logo { width: 17px; height: 17px; flex-shrink: 0; }
+    #menubar .menubar-title { padding: 0; font-size: 0.93rem; font-weight: 700; letter-spacing: 0.3px; color: var(--text); }
+    #menubar .menu-sep { margin: 0 6px; }
+    #menubar .menu-item { height: 24px; padding: 0 8px; gap: 6px; font-size: 0.86rem; border-radius: 5px; }
+    #menubar .menu-item .menu-ico { width: 13px; height: 13px; opacity: 0.7; flex-shrink: 0; }
+    #menubar .menu-item:hover .menu-ico,
+    #menubar .menu-item.open .menu-ico { opacity: 1; }
+    #menubar .menu-item.open { background: var(--bg-hover); color: var(--text); }
+    #menubar .menu-item-icon { padding: 0 6px; }
+    #menubar .menu-kbd { gap: 3px; }
+    #menubar .menu-kbd kbd {
+      font-family: var(--font-mono); font-size: 0.7rem; line-height: 1.4; padding: 1px 4px;
+      border: 1px solid var(--border-mid); border-bottom-width: 2px; border-radius: 4px;
+      background: var(--bg-input); color: var(--text-dim);
+    }
+
+    /* ── 会话头 ── */
+    #session-header { padding: 10px 18px 9px; gap: 6px; }
+    .sh-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    #session-header-title {
+      flex: 1; min-width: 0; font-size: 1.08rem; font-weight: 650;
+      color: var(--text); letter-spacing: -0.2px;
+    }
+    #session-header-title.is-empty { color: var(--text-dim); font-weight: 500; }
+    .sh-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .sh-icon-btn {
+      width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+      background: transparent; border: 1px solid transparent; border-radius: 6px;
+      color: var(--text-sub); cursor: pointer;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .sh-icon-btn:hover { background: var(--bg-hover); color: var(--text); border-color: var(--border); }
+    .sh-sub { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+    #session-header-cwd {
+      flex: 0 1 auto; min-width: 0; max-width: 48%; margin-top: 0;
+      font-size: 0.8rem; color: var(--text-dim); font-family: var(--font-mono);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal;
+    }
+    #session-header-cwd:empty { display: none; }
+    #session-header-meta {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      margin-top: 0; font-size: 0.78rem;
+    }
+    .sh-chip {
+      display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 8px;
+      border-radius: 999px; background: var(--bg-alt); border: 1px solid var(--border);
+      font-size: 0.76rem; white-space: nowrap;
+    }
+    .sh-chip-k { color: var(--text-sub); }
+    .sh-chip-v { color: var(--text-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .sh-chip.tok .sh-chip-v { color: var(--sel); }
+
+    /* 视图切换：分段控件（并入会话头右侧）*/
+    #view-mode-bar {
+      display: none; align-items: center; gap: 2px; padding: 2px; height: 26px;
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 7px; flex-shrink: 0;
+    }
+    #view-mode-bar.visible { display: inline-flex; }
+    #view-mode-bar .view-tab {
+      height: 20px; padding: 0 11px; font-size: 0.8rem; border: none; border-bottom: none;
+      border-radius: 5px; color: var(--text-dim); background: transparent;
+      transition: background 0.12s, color 0.12s;
+    }
+    #view-mode-bar .view-tab:hover { color: var(--text); }
+    #view-mode-bar .view-tab.active {
+      color: var(--text); background: var(--bg-alt); box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    }
+
+    /* ── 侧栏会话列表 ── */
+    #sidebar { width: 292px; }
+    .session-group {
+      position: sticky; top: 0; z-index: 2; margin: 0; padding: 6px 14px 4px;
+      font-size: 0.69rem; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase;
+      color: var(--text-sub); list-style: none;
+      background: color-mix(in srgb, var(--bg-alt) 92%, transparent);
+      backdrop-filter: blur(4px);
+    }
+    .session-item { padding: 7px 10px 8px 9px; margin: 1px 6px; border-radius: 7px; }
+    .session-item.selected { background: color-mix(in srgb, var(--sel) 14%, transparent); }
+    .session-title { font-size: 0.96rem; }
+    .session-sub { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; min-width: 0; }
+    .session-sub .session-cwd { flex: 1 1 auto; min-width: 0; margin-top: 0; font-size: 0.78rem; }
+    .session-start {
+      flex-shrink: 0; font-size: 0.75rem; color: var(--text-sub); font-variant-numeric: tabular-nums;
+    }
+    .session-meta { margin-top: 4px; gap: 5px; }
+    .session-meta:empty { display: none; }
+    .session-branch {
+      font-size: 0.72rem; font-family: var(--font-mono); padding: 1px 5px; border-radius: 4px;
+      background: color-mix(in srgb, var(--sel) 10%, transparent); color: var(--text-dim);
+      max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* ── 消息视图 ── */
+    #message-area { padding: 16px 24px 24px; gap: 12px; }
+    .msg-actions {
+      display: flex; align-items: center; gap: 2px; margin-left: auto;
+      opacity: 0; transition: opacity 0.12s;
+    }
+    .msg:hover .msg-actions, .msg.msg-collapsed .msg-actions { opacity: 1; }
+    .msg-actions .msg-collapse-btn, .msg-action-btn {
+      margin-left: 0; opacity: 1; width: 20px; height: 20px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: transparent; border: none; border-radius: 4px;
+      color: var(--text-sub); cursor: pointer; font-size: 0.85rem; line-height: 1;
+      transition: background 0.12s, color 0.12s;
+    }
+    .msg-actions .msg-collapse-btn:hover, .msg-action-btn:hover { background: var(--bg-hover); color: var(--text); }
+    .msg-action-btn.copied { color: var(--green); }
+    .msg-preview {
+      display: none; margin-top: 1px; font-size: 0.82rem; color: var(--text-sub);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .msg.msg-collapsed .msg-body-wrap { background: transparent; border-color: transparent; padding: 2px 10px; }
+    .msg.msg-collapsed .msg-header { margin-bottom: 0; }
+    .msg.msg-collapsed .msg-preview { display: block; }
+    .msg.msg-collapsed .msg-avatar { margin-top: 2px; opacity: 0.45; }
+    .date-sep { margin: 10px 0 6px; padding: 2px 0; }
+    .date-sep:first-child { margin-top: 0; }
+    /* 系统注入行：居中一行，不要左侧竖线（竖线离居中文字太远）*/
+    .msg.system.injected {
+      border-left: none; padding: 2px 8px; align-self: center; width: 100%; max-width: 920px;
+    }
+    .msg.system.injected .injected-summary { text-align: center; }
+
+    /* ── 调用树首屏压缩：概览一行化 ── */
+    .tl-overview { padding: 10px 18px 0; }
+    .tl-kpis {
+      display: flex; align-items: stretch; flex-wrap: wrap;
+      border: 1px solid var(--border); border-radius: 8px; background: var(--bg-alt); overflow: hidden;
+    }
+    .tl-kpi {
+      display: flex; align-items: baseline; gap: 6px; padding: 6px 12px;
+      border-right: 1px solid var(--border); min-width: 0;
+    }
+    .tl-kpi:last-child { border-right: none; }
+    .tl-kpi-val {
+      font-family: var(--font-mono); font-size: 0.95rem; font-weight: 600; color: var(--text);
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
+    .tl-kpi.accent .tl-kpi-val { color: var(--accent); }
+    .tl-kpi.err .tl-kpi-val { color: var(--red); }
+    .tl-kpi.tok .tl-kpi-val { color: var(--sel); }
+    .tl-kpi.dim .tl-kpi-val { color: var(--text-sub); }
+    .tl-kpi-lbl { font-size: 0.72rem; color: var(--text-sub); white-space: nowrap; }
+    .tl-tokbar { margin-top: 6px; }
+    .tl-tokbar-track { height: 5px; border-radius: 3px; }
+    .tl-tokleg { margin-top: 4px; gap: 10px; font-size: 0.7rem; }
+    .tl-panel { margin: 8px 18px 0; }
+    .tl-stat-row { grid-template-columns: minmax(110px, 190px) minmax(60px, 1fr) 56px 64px 64px 36px; }
+    .tl-stat-more {
+      align-self: flex-start; margin: 3px 0 0; padding: 2px 6px;
+      background: transparent; border: none; border-radius: 4px;
+      color: var(--sel); font-size: 0.72rem; font-family: var(--font-sans); cursor: pointer;
+    }
+    .tl-stat-more:hover { background: var(--bg-hover); }
+    .tl-timeline { padding: 8px 18px 0; }
   </style>
 </head>
 <body>
 
-  <!-- 菜单栏：设置入口（各分类独立弹窗） -->
+  <!-- 菜单栏：品牌 + 设置入口（各分类独立弹窗）+ 右侧快捷入口 -->
   <div id="menubar">
-    <span class="menubar-title">clio</span>
-    <button id="sb-btn-appearance" class="menu-item" data-i18n="appearance" data-i18n-title="appearance">外观</button>
-    <button id="sb-btn-session" class="menu-item" data-i18n="session">会话</button>
-    <button id="sb-btn-palette" class="menu-item" data-i18n="tags">标签</button>
-    <button id="sb-btn-service" class="menu-item" data-i18n="service_status">服务状态</button>
-    <button id="sb-btn-hotkeys" class="menu-item" data-i18n="hotkeys">快捷键</button>
+    <span class="menubar-brand" aria-hidden="true">
+      <svg class="menubar-logo" viewBox="0 0 32 32">
+        <rect x="1" y="1" width="30" height="30" rx="7.5" fill="#181830"/>
+        <rect x="6" y="7.5" width="15" height="10.5" rx="4.2" fill="#4c58c8"/>
+        <rect x="11" y="13.5" width="15" height="10.5" rx="4.2" fill="#818cf8"/>
+        <rect x="14" y="16.9" width="9" height="1.6" rx=".8" fill="#090916"/>
+        <rect x="14" y="20.1" width="5.5" height="1.6" rx=".8" fill="#090916"/>
+      </svg>
+      <span class="menubar-title">clio</span>
+    </span>
+    <span class="menu-sep"></span>
+    <button id="sb-btn-appearance" class="menu-item" data-i18n-title="appearance" title="外观">
+      <svg class="menu-ico" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      <span data-i18n="appearance">外观</span>
+    </button>
+    <button id="sb-btn-session" class="menu-item" title="会话">
+      <svg class="menu-ico" viewBox="0 0 16 16" fill="none"><path d="M2.5 4h11M2.5 8h11M2.5 12h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      <span data-i18n="session">会话</span>
+    </button>
+    <button id="sb-btn-palette" class="menu-item" title="标签">
+      <svg class="menu-ico" viewBox="0 0 16 16" fill="none"><path d="M2.5 8.6V3.2a.7.7 0 0 1 .7-.7h5.4l5 5a.7.7 0 0 1 0 1l-5.2 5.2a.7.7 0 0 1-1 0l-5-5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="5.6" cy="5.6" r="1.1" fill="currentColor"/></svg>
+      <span data-i18n="tags">标签</span>
+    </button>
+    <button id="sb-btn-service" class="menu-item" title="服务状态">
+      <svg class="menu-ico" viewBox="0 0 16 16" fill="none"><path d="M1.5 8h2.6l1.6-4 2.6 8 1.8-5.2 1 1.2h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span data-i18n="service_status">服务状态</span>
+    </button>
+    <button id="sb-btn-hotkeys" class="menu-item" title="快捷键">
+      <svg class="menu-ico" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="4" width="13" height="8.5" rx="1.6" stroke="currentColor" stroke-width="1.4"/><path d="M4.2 6.6h.01M6.6 6.6h.01M9 6.6h.01M11.4 6.6h.01M5 9.8h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <span data-i18n="hotkeys">快捷键</span>
+    </button>
     <div class="menu-spacer"></div>
+    <button id="mb-btn-find" class="menu-item menu-item-icon" data-i18n-title="find_in_session" title="在会话中搜索 (Ctrl+F)">
+      <svg class="menu-ico" viewBox="0 0 16 16" fill="none"><circle cx="6.8" cy="6.8" r="4.3" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2l3.3 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
+    <button id="mb-btn-cmd" class="menu-item menu-kbd" data-i18n-title="cmd_palette_btn" title="命令面板 (Ctrl+K)">
+      <kbd>Ctrl</kbd><kbd>K</kbd>
+    </button>
   </div>
 
   <!-- 主体两栏 -->
@@ -1953,9 +2150,26 @@
       <!-- 标签页（T2.10）-->
       <div id="tab-bar"></div>
       <div id="session-header">
-        <div id="session-header-title" style="color:var(--text-dim)" data-i18n="select_session">请选择一个会话</div>
-        <div id="session-header-cwd"></div>
-        <div id="session-header-meta"></div>
+        <div class="sh-top">
+          <div id="session-header-title" class="is-empty" data-i18n="select_session">请选择一个会话</div>
+          <div class="sh-actions">
+            <!-- 视图切换：消息 / 调用树（选中会话后显示）-->
+            <div id="view-mode-bar">
+              <button id="view-tab-messages" class="view-tab active" type="button" data-i18n="view_messages">消息</button>
+              <button id="view-tab-calltree" class="view-tab" type="button" data-i18n="view_calltree">调用树</button>
+            </div>
+            <button id="sh-btn-find" class="sh-icon-btn" type="button" data-i18n-title="find_in_session" title="在会话中搜索 (Ctrl+F)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="6.8" cy="6.8" r="4.3" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2l3.3 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </button>
+            <button id="sh-btn-cwd" class="sh-icon-btn" type="button" data-i18n-title="copy_cwd" title="复制工作目录">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="5.4" y="5.4" width="8.1" height="8.1" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M10.6 5.2V3.9a1.4 1.4 0 0 0-1.4-1.4H3.9A1.4 1.4 0 0 0 2.5 3.9v5.3a1.4 1.4 0 0 0 1.4 1.4h1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="sh-sub">
+          <span id="session-header-cwd" class="sh-cwd"></span>
+          <span id="session-header-meta" class="sh-meta"></span>
+        </div>
       </div>
       <!-- 会话内搜索（T2.10）Ctrl+F -->
       <div id="search-bar">
@@ -1964,11 +2178,6 @@
         <button id="search-bar-prev" title="上一个 (Shift+Enter)">↑</button>
         <button id="search-bar-next" title="下一个 (Enter)">↓</button>
         <button id="search-bar-close" title="关闭 (Esc)">×</button>
-      </div>
-      <!-- 视图切换：消息 / 调用树 -->
-      <div id="view-mode-bar">
-        <button id="view-tab-messages" class="view-tab active" type="button" data-i18n="view_messages">消息</button>
-        <button id="view-tab-calltree" class="view-tab" type="button" data-i18n="view_calltree">调用树</button>
       </div>
       <div id="message-area">
         <div class="empty-state">
