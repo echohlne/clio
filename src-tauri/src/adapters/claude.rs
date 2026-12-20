@@ -4,7 +4,8 @@
 //   <home>/.claude/projects/<cwd-encoded>/<sessionId>.jsonl
 //
 // 实现 SessionStore trait，把 Claude 私有格式翻译成统一 core::model。
-// 工具调用块编码为 ⟪tool:Name⟫{json}⟪/tool⟫（与渲染层 classifyMessage 约定一致）。
+// 工具调用块编码为 ⟪tool:Name⟫{json}⟪/tool⟫、工具结果块编码为 ⟪result⟫{json}⟪/result⟫
+// （与渲染层 classifyMessage 约定一致）。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -125,7 +126,8 @@ fn tool_call_summary(name: &str, input: &serde_json::Value) -> String {
 }
 
 /// content 数组 → 渲染层字符串 + 工具调用/结果结构（调用树用）。
-/// text 块直接拼接；tool_use / tool_result 编码为 ⟪tool:Name⟫{json}⟪/tool⟫。
+/// text 块直接拼接；tool_use 编码为 ⟪tool:Name⟫{json}⟪/tool⟫，
+/// tool_result 编码为 ⟪result⟫{json}⟪/result⟫。
 #[allow(clippy::type_complexity)]
 fn extract_content_and_tools(
     content: &serde_json::Value,
@@ -153,7 +155,13 @@ fn extract_content_and_tools(
                             "tool_use" => item.get("input").cloned().unwrap_or(serde_json::Value::Null),
                             _ => item.get("content").cloned().unwrap_or(serde_json::Value::Null),
                         };
-                        out.push_str(&format!("⟪tool:{}⟫{}⟪/tool⟫", name, payload));
+                        if block_type == "tool_use" {
+                            out.push_str(&format!("⟪tool:{}⟫{}⟪/tool⟫", name, payload));
+                        } else {
+                            // tool_result 单独编码为 ⟪result⟫：渲染层 classifyMessage 靠它识别
+                            // 「纯工具结果」消息，避免把结果当成用户输入再画出工具徽标。
+                            out.push_str(&format!("⟪result⟫{}⟪/result⟫", payload));
+                        }
                         if block_type == "tool_use" {
                             let id = item.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
                             tool_calls.push(ToolCallInfo {

@@ -37,6 +37,21 @@ export interface CallTreeHost {
 /** 单次拉取的消息上限（超大会话只取尾部，避免渲染层内存爆掉） */
 const MAX_MESSAGES = 20_000
 
+/**
+ * 时间戳可信区间：2001-09-09 ~ 2096-10-02（毫秒）。
+ * JSONL 里有些条目没有 timestamp（Rust 侧解析成 0），也有秒级时间戳的来源；
+ * 这两类都不参与耗时计算，否则会算出「现在 − 1970」这种天文数字。
+ */
+function isPlausibleTs(ms: number): boolean {
+  return ms > 1_000_000_000_000 && ms < 4_100_000_000_000
+}
+
+/** 工具耗时：调用与结果两端都要有可信时间戳，否则记为未知（0） */
+function toolDuration(callTs: number, resultTs: number): number {
+  if (!isPlausibleTs(callTs) || !isPlausibleTs(resultTs) || resultTs <= callTs) return 0
+  return resultTs - callTs
+}
+
 // ── 模型 ────────────────────────────────────────────────────────────────────
 
 type NodeKind = 'assistant' | 'tool' | 'subagent' | 'sys'
@@ -260,7 +275,7 @@ function buildModel(msgs: ViewMessage[], truncated: boolean): Model {
   const countNode = (turn: Turn, node: TreeNode): void => {
     turn.nodeCount++
     nodeTotal++
-    if (node.ts > turn.endTs) turn.endTs = node.ts
+    if (isPlausibleTs(node.ts) && node.ts > turn.endTs) turn.endTs = node.ts
     for (const c of node.children) countNode(turn, c)
   }
 
@@ -282,7 +297,7 @@ function buildModel(msgs: ViewMessage[], truncated: boolean): Model {
       kind: 'assistant',
       uuid: m.uuid,
       ts: m.timestamp,
-      durMs: prevTs > 0 && m.timestamp > prevTs ? m.timestamp - prevTs : 0,
+      durMs: isPlausibleTs(prevTs) && isPlausibleTs(m.timestamp) && m.timestamp > prevTs ? m.timestamp - prevTs : 0,
       label: t('calltree_assistant'),
       text,
       resultText: '',
@@ -299,12 +314,12 @@ function buildModel(msgs: ViewMessage[], truncated: boolean): Model {
       cur.inTok += tokens.in
       cur.outTok += tokens.out
     }
-    if (m.timestamp > cur.endTs) cur.endTs = m.timestamp
+    if (isPlausibleTs(m.timestamp) && m.timestamp > cur.endTs) cur.endTs = m.timestamp
     prevTs = m.timestamp
 
     for (const call of m.toolCalls ?? []) {
       const res = resultByToolId.get(call.id)
-      const durMs = res && res.ts > m.timestamp ? res.ts - m.timestamp : 0
+      const durMs = res ? toolDuration(m.timestamp, res.ts) : 0
       if (durMs > maxToolDurMs) maxToolDurMs = durMs
       const inputSummary = oneLine(call.summary.replace(call.name, ''))
       const resultText = res ? oneLine(res.summary) : ''
@@ -325,7 +340,7 @@ function buildModel(msgs: ViewMessage[], truncated: boolean): Model {
         matchSelf: false,
         visible: true,
       }
-      if (res && res.ts > cur.endTs) cur.endTs = res.ts
+      if (res && isPlausibleTs(res.ts) && res.ts > cur.endTs) cur.endTs = res.ts
 
       for (const sm of sidechainByParent.get(call.id) ?? []) {
         const stext = stripTools(sm.content)
@@ -371,7 +386,9 @@ function buildModel(msgs: ViewMessage[], truncated: boolean): Model {
 
   // 轮次耗时 + 空轮次（只有用户提问、尚无回复）也要显示
   for (const turn of turns) {
-    turn.durMs = turn.startTs > 0 && turn.endTs > turn.startTs ? turn.endTs - turn.startTs : 0
+    turn.durMs = isPlausibleTs(turn.startTs) && isPlausibleTs(turn.endTs) && turn.endTs > turn.startTs
+      ? turn.endTs - turn.startTs
+      : 0
     if (turn.roots.length === 0 && turn.prompt === '') turn.visible = false
   }
 
@@ -379,9 +396,9 @@ function buildModel(msgs: ViewMessage[], truncated: boolean): Model {
   const totalTools = toolStats.reduce((s, x) => s + x.count, 0)
   const totalErrors = toolStats.reduce((s, x) => s + x.errCount, 0)
 
-  const firstTs = mainMsgs.find((m) => m.timestamp > 0)?.timestamp ?? 0
+  const firstTs = mainMsgs.find((m) => isPlausibleTs(m.timestamp))?.timestamp ?? 0
   let lastTs = 0
-  for (const m of mainMsgs) if (m.timestamp > lastTs) lastTs = m.timestamp
+  for (const m of mainMsgs) if (isPlausibleTs(m.timestamp) && m.timestamp > lastTs) lastTs = m.timestamp
 
   return {
     turns,

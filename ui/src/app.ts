@@ -914,8 +914,10 @@ function switchRightPane(pane: 'messages' | 'calltree'): void {
   viewTabCalltree?.classList.toggle('active', pane === 'calltree')
   msgArea.style.display = pane === 'messages' ? '' : 'none'
   if (calltreeArea !== null) calltreeArea.classList.toggle('visible', pane === 'calltree')
-  if (pane === 'calltree') callTree?.render()
-  else updateScrollBottomBtn()
+  if (pane === 'calltree') {
+    callTree?.render()
+    scrollBottomBtn.classList.remove('visible')   // 「回到底部」只属于消息视图
+  } else updateScrollBottomBtn()
 }
 
 viewTabMessages?.addEventListener('click', () => { switchRightPane('messages') })

@@ -5,6 +5,8 @@
 //
 // Message.content 为字符串：工具调用块由适配器编码为
 //   ⟪tool:Name⟫{json}⟪/tool⟫
+// 工具结果块编码为
+//   ⟪result⟫{json}⟪/result⟫
 // 与渲染层 classifyMessage 的约定一致。结构化原文放 extra.blocks 备用。
 
 use std::collections::HashMap;

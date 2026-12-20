@@ -112,7 +112,7 @@ const SIGNIFICANT_TOOLS = new Set([
  * AssistantText → type=assistant, has at least one visible text block
  * ToolCall    → type=assistant, only tool/think blocks, no text
  */
-export function classifyMessage(msg: { type: string; content: string }): ClassifiedMessage {
+export function classifyMessage(msg: { type: string; content: string; toolResults?: unknown[] }): ClassifiedMessage {
   if (msg.type !== 'user' && msg.type !== 'assistant') {
     return { kind: 'SysInjected' }
   }
@@ -124,6 +124,7 @@ export function classifyMessage(msg: { type: string; content: string }): Classif
     const parts = parseContentParts(msg.content)
     const hasText = parts.some((p) => p.kind === 'text' && p.text.trim() !== '')
     const hasResult = parts.some((p) => p.kind === 'result')
+      || (Array.isArray(msg.toolResults) && msg.toolResults.length > 0)
     if (hasResult && !hasText) return { kind: 'ToolResult' }
     return { kind: 'UserInput' }
   }
