@@ -11,6 +11,29 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+fn skip_bool(b: &bool) -> bool { !*b }
+
+// ── 工具调用结构（调用树用）─────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCallInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolResultInfo {
+    #[serde(rename = "toolUseId")]
+    pub tool_use_id: String,
+    #[serde(default)]
+    pub is_error: bool,
+    #[serde(default)]
+    pub summary: String,
+}
+
 // ── 会话 ──────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,6 +84,18 @@ pub struct Message {
     pub timestamp: u64,
     /// 来源标识（injected-context / sidechain 等）
     pub origin: Option<String>,
+    /// 父消息 uuid（对话树回溯链）
+    #[serde(rename = "parentUuid", default, skip_serializing_if = "Option::is_none")]
+    pub parent_uuid: Option<String>,
+    /// 子代理/侧链消息标记
+    #[serde(default, skip_serializing_if = "skip_bool")]
+    pub sidechain: bool,
+    /// 本条 assistant 消息发起的工具调用（tool_use id + 摘要）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolCallInfo>,
+    /// 本条 user 消息携带的工具结果（按 toolUseId 与调用配对）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_results: Vec<ToolResultInfo>,
     #[serde(default)]
     pub extra: HashMap<String, serde_json::Value>,
 }

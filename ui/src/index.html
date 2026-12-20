@@ -1567,6 +1567,42 @@
       max-height: 240px; overflow-y: auto; background: var(--bg-code);
     }
     .ct-sys-block.open .ct-sys-body { display: block; }
+    /* ── 调用树（真树形）── */
+    .ct-msg-block { margin-bottom: 2px; flex-shrink: 0; }
+    .ct-msg-block-header {
+      display: flex; align-items: baseline; gap: 8px;
+      padding: 4px 6px; border-radius: 5px;
+    }
+    .ct-msg-block.user .ct-msg-block-header { background: color-mix(in srgb, var(--sel) 7%, transparent); border-left: 2px solid color-mix(in srgb, var(--sel) 45%, transparent); }
+    .ct-msg-block.assistant .ct-msg-block-header { background: var(--bg-alt); border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+    .ct-msg-block-role { font-size: 0.78rem; font-weight: 700; flex-shrink: 0; }
+    .ct-msg-block.user .ct-msg-block-role { color: var(--sel); }
+    .ct-msg-block.assistant .ct-msg-block-role { color: var(--accent); }
+    .ct-msg-block-ts { font-size: 0.72rem; color: var(--text-sub); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .ct-msg-tokens { flex: 0 0 auto; font-size: 0.72rem; font-family: var(--font-mono); color: var(--text-sub); white-space: nowrap; }
+    .ct-msg-block-body { padding: 4px 0 4px 18px; }
+    .ct-msg-block-body.ct-collapsed { display: none; }
+    .ct-msg-text { font-size: 0.85rem; color: var(--text-dim); padding: 2px 4px 6px; line-height: 1.5; }
+    .ct-collapse-btn {
+      margin-left: auto; background: transparent; border: none; cursor: pointer;
+      color: var(--text-sub); font-size: 0.8rem; padding: 0 4px; line-height: 1;
+    }
+    .ct-collapse-btn:hover { color: var(--text); }
+    .ct-tool-node {
+      border-left: 1px solid var(--border-mid);
+      padding: 3px 0 3px 10px;
+      margin: 2px 0 2px 0;
+    }
+    .ct-tool-node.ct-failed { border-left-color: var(--red); }
+    .ct-tool-header { display: flex; align-items: baseline; gap: 7px; font-size: 0.82rem; }
+    .ct-tool-icon { color: var(--accent); flex-shrink: 0; }
+    .ct-tool-icon-err { color: var(--red); }
+    .ct-tool-name { font-family: var(--font-mono); font-weight: 600; color: var(--purple); flex-shrink: 0; }
+    .ct-tool-summary { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ct-tool-result { color: var(--text-sub); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .ct-tool-result-err { color: var(--red); }
+    .ct-sub-chain { padding-left: 14px; border-left: 1px dotted var(--border-mid); margin: 3px 0; }
+    .ct-sub-chain.ct-collapsed { display: none; }
     /* keep reused classes */
     .settings-toggle-group {
       display: flex;

@@ -4,12 +4,28 @@
 
 // ── 消息形状（与 app.ts 的 MessageDto / preload 的 DTO 结构一致）──────────────
 
+export interface ToolCallDto {
+  id: string
+  name: string
+  summary: string
+}
+
+export interface ToolResultDto {
+  toolUseId: string
+  isError: boolean
+  summary: string
+}
+
 export interface ViewMessage {
   uuid: string
   sessionId: string
   type: 'user' | 'assistant' | 'system'
   content: string
   parentToolUseId: string | null
+  parentUuid?: string | null
+  sidechain?: boolean
+  toolCalls?: ToolCallDto[]
+  toolResults?: ToolResultDto[]
   timestamp: number
   origin: string | null
 }

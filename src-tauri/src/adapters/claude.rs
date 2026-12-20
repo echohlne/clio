@@ -15,7 +15,7 @@ use chrono;
 use async_trait::async_trait;
 use serde::Deserialize;
 
-use crate::core::model::*;
+use crate::core::model::{Message, MessagePage, SearchHit, Session, TokenUsage, ToolCallInfo, ToolResultInfo};
 use crate::core::store::{ListOpts, SessionStore};
 use crate::storage::Storage;
 
@@ -58,6 +58,10 @@ struct RawEntry {
     #[serde(rename = "type")]
     entry_type: Option<String>,
     uuid: Option<String>,
+    #[serde(rename = "parentUuid")]
+    parent_uuid: Option<String>,
+    #[serde(rename = "isSidechain", default)]
+    is_sidechain: bool,
     #[serde(rename = "sessionId")]
     session_id: Option<String>,
     #[serde(rename = "parentToolUseId")]
@@ -100,11 +104,29 @@ fn parse_ts(v: &Option<serde_json::Value>) -> u64 {
     }
 }
 
-/// content 数组 → 渲染层字符串。
+/// 工具调用摘要：Bash 取 command，Read/Write/Edit 取 file_path，Agent 取 description
+fn tool_call_summary(name: &str, input: &serde_json::Value) -> String {
+    let pick = |k: &str| input.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
+    let s = pick("command")
+        .or_else(|| pick("file_path"))
+        .or_else(|| pick("notebook_path"))
+        .or_else(|| pick("description"))
+        .or_else(|| pick("pattern"))
+        .unwrap_or_default();
+    let s: String = s.chars().take(120).collect();
+    format!("{} {}", name, s).trim().to_string()
+}
+
+/// content 数组 → 渲染层字符串 + 工具调用/结果结构（调用树用）。
 /// text 块直接拼接；tool_use / tool_result 编码为 ⟪tool:Name⟫{json}⟪/tool⟫。
-fn extract_content(content: &serde_json::Value) -> String {
+#[allow(clippy::type_complexity)]
+fn extract_content_and_tools(
+    content: &serde_json::Value,
+) -> (String, Vec<ToolCallInfo>, Vec<ToolResultInfo>) {
+    let mut tool_calls = Vec::new();
+    let mut tool_results = Vec::new();
     match content {
-        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::String(s) => (s.clone(), tool_calls, tool_results),
         serde_json::Value::Array(arr) => {
             let mut out = String::new();
             for item in arr {
@@ -125,13 +147,42 @@ fn extract_content(content: &serde_json::Value) -> String {
                             _ => item.get("content").cloned().unwrap_or(serde_json::Value::Null),
                         };
                         out.push_str(&format!("⟪tool:{}⟫{}⟪/tool⟫", name, payload));
+                        if block_type == "tool_use" {
+                            let id = item.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
+                            tool_calls.push(ToolCallInfo {
+                                summary: tool_call_summary(name, &payload),
+                                name: name.to_string(),
+                                id,
+                            });
+                        } else {
+                            let tu_id = item
+                                .get("tool_use_id")
+                                .and_then(|i| i.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let is_error = item.get("is_error").and_then(|e| e.as_bool()).unwrap_or(false);
+                            let summary_src = match &payload {
+                                serde_json::Value::String(s) => s.clone(),
+                                serde_json::Value::Array(a) => a
+                                    .iter()
+                                    .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
+                                    .collect::<Vec<_>>()
+                                    .join(" "),
+                                _ => String::new(),
+                            };
+                            tool_results.push(ToolResultInfo {
+                                tool_use_id: tu_id,
+                                is_error,
+                                summary: summary_src.chars().take(120).collect(),
+                            });
+                        }
                     }
                     _ => { /* thinking 等其他块：跳过（完整模式后续迭代） */ }
                 }
             }
-            out
+            (out, tool_calls, tool_results)
         }
-        _ => String::new(),
+        _ => (String::new(), tool_calls, tool_results),
     }
 }
 
@@ -182,13 +233,13 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
                 Some("assistant") => "assistant",
                 _ => "system",
             };
-            let content = match &msg.content {
-                Some(c) => extract_content(c),
+            let content_val = match &msg.content {
+                Some(c) => c,
                 None => continue,
             };
-            if content.is_empty() { continue; }
+            let (content, tool_calls, tool_results) = extract_content_and_tools(content_val);
+            if content.is_empty() && tool_calls.is_empty() && tool_results.is_empty() { continue; }
 
-            // 来源：sidechain / injected 上下文等标记
             let origin = entry.entry_type.as_deref().and_then(|t| match t {
                 "sidechain" => Some("sidechain".to_string()),
                 _ => None,
@@ -210,6 +261,10 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
                 msg_type: msg_type.to_string(),
                 content,
                 parent_tool_use_id: entry.parent_tool_use_id.clone(),
+                parent_uuid: entry.parent_uuid.clone(),
+                sidechain: entry.is_sidechain,
+                tool_calls,
+                tool_results,
                 timestamp: parse_ts(&entry.timestamp),
                 origin,
                 extra,
