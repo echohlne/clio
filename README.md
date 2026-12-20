@@ -1,65 +1,91 @@
 # clio
 
-Claude Code session browser — a read-only desktop viewer for local Claude Code conversation transcripts (JSONL).
+**Claude Code 会话浏览器** — 本地 Claude Code 对话记录的只读桌面查看器。
 
-Tauri 2 / Rust backend + TypeScript / Vite frontend. Chinese & English UI.
+读取 `~/.claude/projects/` 下的 JSONL 文件，让你完整浏览历史会话、调用链路、Token 消耗。
 
-## Features
+> 使用 Tauri 2 / Rust 构建，安装包约 10–20 MB，不依赖 Node.js 或 SQLite。
 
-- Session list with full-text search, tags, rename, archive, fork
-- Message view with markdown rendering and syntax highlighting
-- Call tree view: tool calls, results, subagent threads, per-turn token usage and duration
-- Export sessions as standalone HTML or raw JSONL
-- System tray (close hides to tray), customizable hotkeys, light/dark themes
+---
 
-## Repository layout
+## 功能
 
-```
-src-tauri/       Rust backend (Tauri 2 shell, commands, adapters, storage)
-ui/              Frontend (Vite + TypeScript, single-file HTML shell)
-scripts/         Build tooling (icon generator)
-.github/         CI workflows (lint, build, release)
-```
+- **会话列表** — 全文搜索、按标签/来源过滤、重命名、归档、分叉
+- **消息视图** — Markdown 渲染、代码高亮、折叠、时间戳、标签页并排
+- **调用树** — 完整呈现工具调用链：每轮耗时、Token 分布、工具参数与结果、子代理线程、失败节点红色标注
+- **导出** — 导出为独立 HTML 或原始 JSONL，保存到「下载」目录
+- **系统托盘** — 关闭最小化到托盘，左键恢复窗口
+- **国际化** — 中文 / English 实时切换
+- **快捷键** — 全部可在 UI 内重新绑定
 
-Layered backend architecture (see `ARCHITECTURE.md`):
+---
 
-```
-ui (WebView) → commands/ → core/ → adapters/ → storage/
-```
+## 安装
 
-## Prerequisites
+前往 [Releases](../../releases) 下载最新版 Windows 安装包（`clio-vX.Y.Z-setup.exe`）。
 
-- Rust toolchain (MSVC on Windows)
+---
+
+## 从源码构建
+
+**前置依赖**
+
+- Rust toolchain（MSVC，Windows）
 - Node.js ≥ 18
-- WebView2 runtime (preinstalled on Windows 10/11)
-
-## Development
+- WebView2 runtime（Windows 10/11 预装）
 
 ```bash
-npm install            # root: install @tauri-apps/cli
-npm run dev            # run Tauri dev shell (Vite on port 3080)
-npm run tauri build    # production build + NSIS installer
+git clone https://github.com/echohlne/clio.git
+cd clio
+npm install
+npm run dev        # 开发模式（Vite 端口 3080）
+npm run tauri build  # 生产构建 → src-tauri/target/release/bundle/
 ```
 
-Verification commands (used by CI):
+---
+
+## 目录结构
+
+```
+clio/
+├── src-tauri/        Rust 后端（Tauri 2 shell、commands、adapters、storage）
+│   └── src/
+│       ├── commands/ Tauri invoke 命令层
+│       ├── core/     统一数据模型 + SessionStore trait
+│       ├── adapters/ Claude JSONL 适配器（可扩展其他工具）
+│       └── storage/  文件系统抽象层
+├── ui/src/           TypeScript 前端（Vite）
+│   ├── app.ts        入口、会话列表、导出
+│   ├── settings.ts   设置弹窗、快捷键
+│   ├── i18n.ts       中英文字典
+│   ├── message-render.ts  消息渲染管线
+│   ├── session-view.ts    分页状态机
+│   └── index.html    CSS + DOM 骨架
+├── scripts/          工具脚本（图标生成器）
+├── .github/          CI / Release 工作流
+├── ARCHITECTURE.md   后端分层架构详细说明
+└── CHANGELOG.md      版本变更记录
+```
+
+分层架构：`ui → commands → core → adapters → storage`，各层单向依赖，详见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+---
+
+## 发布新版本
 
 ```bash
-npx tsc --noEmit                        # frontend typecheck (run inside ui/)
-cargo build                             # backend build (run inside src-tauri/)
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
-node scripts/genicon.js                 # regenerate icons
+# 1. 更新版本号（Cargo.toml + tauri.conf.json）
+# 2. 更新 CHANGELOG.md
+# 3. 推送 tag，CI 自动构建并创建 Release
+
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
-> Rust builds on Windows must use `cmd.exe` (Git Bash's `/usr/bin/link` overrides MSVC link.exe).
+Release Assets 由 GitHub Actions 自动构建附上：Windows 安装包（NSIS）+ 源码归档（zip / tar.gz）。
 
-## Versioning & releases
+---
 
-- [Semantic versioning](https://semver.org/) — `MAJOR.MINOR.PATCH`
-- `CHANGELOG.md` records user-visible changes per version
-- Tag `vX.Y.Z` on `master` triggers the release workflow, which builds the
-  Windows installer and attaches it (plus source archives) to a GitHub Release
+## 许可证
 
-## License
-
-MIT (see LICENSE).
+[MIT](LICENSE)
