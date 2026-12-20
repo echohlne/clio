@@ -6,6 +6,8 @@ All notable changes to clio are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-20
+
 ### Fixed
 - Export to HTML/JSONL wrote nothing when clicked — WebView blocked blob-URL
   downloads; exports are now written by the backend into the user's Downloads
@@ -13,6 +15,11 @@ All notable changes to clio are documented here. Format follows
 - Session source filter (仅用户 / All) had no effect: `is_human_initiated`
   now keys off `promptSource == "typed"` / `origin.kind == "human"` instead of
   the previous prompt-exists fallback, which matched every session.
+- Release workflow: fixed broken `Select-Object` invocation in artifact
+  collection; MSI target removed (NSIS is the only bundler configured).
+
+### Added
+- Windows NSIS installer pipeline verified end-to-end locally.
 
 ## [0.2.0] — 2026-12-20
 

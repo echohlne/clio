@@ -41,12 +41,8 @@ jobs:
         shell: pwsh
         run: |
           $dir = "src-tauri/target/release/bundle"
-          $nsis = Get-ChildItem -Recurse "$dir/nsis" -Filter *.exe | Select- -First 1
+          $nsis = Get-ChildItem -Recurse "$dir/nsis" -Filter *.exe | Select-Object -First 1
           Copy-Item $nsis.FullName ./clio-${{ github.ref_name }}-setup.exe
-          if (Test-Path "$dir/msi") {
-            $msi = Get-ChildItem -Recurse "$dir/msi" -Filter *.msi | Select-Object -First 1
-            if ($msi) { Copy-Item $msi.FullName ./clio-${{ github.ref_name }}-setup.msi }
-          }
 
       - name: Create release with assets
         uses: softprops/action-gh-release@v2
@@ -54,4 +50,3 @@ jobs:
           generate_release_notes: true
           files: |
             ./clio-*-setup.exe
-            ./clio-*-setup.msi
