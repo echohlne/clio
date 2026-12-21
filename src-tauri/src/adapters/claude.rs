@@ -1183,14 +1183,30 @@ fn with_messages_cached<R>(
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
 
+        // ── 锁外读取候选指纹（避免持锁期间做磁盘随机读，串行化并发请求）──
+        // 先从缓存里读出 consumed，再在锁外算指纹，然后重新加锁决策。
+        let (maybe_consumed, cached_fp, cached_modified) = {
+            let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(e) = guard.iter().find(|c| c.path == path) {
+                (Some(e.consumed), e.fingerprint, e.modified_ms)
+            } else {
+                (None, 0, 0)
+            }
+        };
+
+        // 在锁外计算指纹（磁盘 I/O）
+        let pre_fp = maybe_consumed.and_then(|c| fingerprint(path, c));
+
         let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(idx) = cache.iter().position(|c| c.path == path) {
             let consumed = cache[idx].consumed;
-            let fp = fingerprint(path, consumed);
+            // 若锁外算出的 consumed 与当前缓存一致，直接复用；否则重算
+            let fp = if maybe_consumed == Some(consumed) { pre_fp } else { fingerprint(path, consumed) };
             let reusable = size >= consumed
-                && modified_ms >= cache[idx].modified_ms
+                && modified_ms >= cached_modified
                 && fp.is_some()
-                && fp == Some(cache[idx].fingerprint);
+                && fp == Some(cached_fp);
+            let _ = cached_fp; // suppress unused warning
             if reusable {
                 if size > consumed {
                     let (lines, valid) = read_tail_lines(path, consumed)?;

@@ -101,20 +101,25 @@ export const TAG_DEFAULT_COLORS = [
   '#ef4444', '#8b5cf6', '#06b6d4', '#f97316',
 ]
 
+let _tagRegistryCache: TagDef[] | null = null
+
 export function loadTagRegistry(): TagDef[] {
+  if (_tagRegistryCache !== null) return _tagRegistryCache
   try {
     const raw = localStorage.getItem(TAG_REGISTRY_KEY)
-    if (raw === null) return []
+    if (raw === null) { _tagRegistryCache = []; return [] }
     const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return (parsed as Array<{ name?: unknown; color?: unknown }>)
+    if (!Array.isArray(parsed)) { _tagRegistryCache = []; return [] }
+    _tagRegistryCache = (parsed as Array<{ name?: unknown; color?: unknown }>)
       .filter((t): t is TagDef =>
         typeof t.name === 'string' && t.name !== '' &&
         typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color))
-  } catch { return [] }
+    return _tagRegistryCache
+  } catch { _tagRegistryCache = []; return [] }
 }
 
 export function saveTagRegistry(tags: TagDef[]): void {
+  _tagRegistryCache = null   // 失效缓存
   localStorage.setItem(TAG_REGISTRY_KEY, JSON.stringify(tags))
 }
 

@@ -534,22 +534,13 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     if (hit && hit.lastModified === lastModified && Date.now() - hit.fetchedAt < TREE_CACHE_TTL) {
       return { msgs: hit.msgs, truncated: hit.truncated }
     }
-    // 先探一次拿总数，再一次性拉全量（分页拉每次都要重解析整份 JSONL，更慢）。
-    // 用 get_tree_messages：它按 toolUseResult.agentId 把 agent-*.jsonl 的子代理线程
-    // 挂到对应工具调用下 —— 只读主文件的话子代理永远挂不上（子代理记录在独立文件里，
-    // 且没有 parentToolUseId）
-    const probe = await invoke<MessagePageDto>('get_tree_messages', { sessionId: sid, count: 1 })
-    const total = probe.totalCount ?? probe.messages.length
-    const want = Math.min(total, MAX_MESSAGES)
-    // 探测页可能带子代理消息，必须只按「父消息条数」比较，
-    // 否则会把探测页当成整页接受、丢掉其余父消息
-    const probeMain = probe.messages.filter((m) => m.sidechain !== true).length
-    const page = want <= probeMain
-      ? probe
-      : await invoke<MessagePageDto>('get_tree_messages', { sessionId: sid, count: want })
+    // 直接拉全量（count=MAX_MESSAGES），后端只解析一次 JSONL。
+    // 旧的 probe→全量 双请求设计在含子代理的会话里几乎永远要发第二次，
+    // totalCount 由后端在全量请求里直接返回，不再需要探测页。
+    const page = await invoke<MessagePageDto>('get_tree_messages', { sessionId: sid, count: MAX_MESSAGES })
+    const total = page.totalCount ?? page.messages.filter((m) => m.sidechain !== true).length
     const msgs = page.messages
-    // 用 want 判断截断：合并子代理后 msgs.length 可能大于 total
-    const truncated = total > want
+    const truncated = total > MAX_MESSAGES
     msgCache.set(sid, { lastModified, fetchedAt: Date.now(), msgs, truncated })
     return { msgs, truncated }
   }
