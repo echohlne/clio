@@ -1151,7 +1151,7 @@
       white-space: normal;
     }
 
-    /* ── 标签编辑弹窗 ── */
+    /* ── 标签选择弹窗（从注册表点选）── */
     #tag-modal {
       display: none; position: fixed; inset: 0;
       background: rgba(0,0,0,0.5);
@@ -1169,61 +1169,94 @@
     #tag-modal-label {
       font-size: var(--base-font-size, 13px); font-weight: 600; color: var(--text);
     }
-    #tag-pills {
+    .tag-chips-grid {
       display: flex; flex-wrap: wrap; gap: 6px;
-      min-height: 34px;
+      min-height: 40px;
       padding: 8px;
       background: var(--bg-input);
       border-radius: 8px;
       border: 1px solid var(--border);
     }
-    .tag-pill {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 2px 5px 2px 9px;
-      background: color-mix(in srgb, var(--accent) 14%, transparent);
-      color: var(--accent);
-      border-radius: 10px;
+    .tag-chip-select {
+      display: inline-flex; align-items: center;
+      padding: 3px 10px;
+      border-radius: 6px;
       font-size: 0.88rem;
       font-weight: 500;
-      white-space: nowrap;
-    }
-    .tag-pill-remove {
-      background: none; border: none; cursor: pointer;
-      color: var(--accent); opacity: 0.55;
-      font-size: var(--base-font-size, 13px); line-height: 1; padding: 0 3px;
-      border-radius: 50%;
-      transition: opacity 0.1s, color 0.1s;
+      cursor: pointer;
+      border: 1px solid var(--border-mid);
+      background: transparent;
+      color: var(--text-dim);
+      transition: background 0.1s, color 0.1s, border-color 0.1s;
       font-family: var(--font-sans);
     }
-    .tag-pill-remove:hover { opacity: 1; color: var(--red); }
+    .tag-chip-select:hover:not(.selected) { background: var(--bg-hover); color: var(--text); }
     .tag-empty-hint {
       font-size: 0.88rem; color: var(--text-sub); align-self: center;
       padding: 4px 2px;
     }
-    #tag-modal-add-row {
-      display: flex; gap: 8px;
+    .tag-assign-hint {
+      font-size: 0.78rem; color: var(--text-sub);
     }
-    #tag-input {
-      flex: 1; background: var(--bg-input); border: 1px solid var(--border);
-      border-radius: 8px; color: var(--text); padding: 7px 12px; font-size: var(--base-font-size, 13px);
-      font-family: var(--font-sans); outline: none;
-      transition: border-color 0.15s, box-shadow 0.15s;
-    }
-    #tag-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
-    }
-    #tag-input::placeholder { color: var(--text-dim); }
-    #tag-add-btn {
-      background: transparent; border: 1px solid var(--border-mid); color: var(--text);
-      border-radius: 8px; padding: 7px 16px; font-size: var(--base-font-size, 13px); cursor: pointer;
-      transition: background 0.1s;
-      font-family: var(--font-sans);
-    }
-    #tag-add-btn:hover { background: var(--bg-hover); }
     #tag-modal-actions {
       display: flex; gap: 8px; justify-content: flex-end;
     }
+
+    /* ── 标签管理弹窗（settings popover 内嵌）── */
+    .tm-list {
+      max-height: 220px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 2px;
+      padding: 2px 0;
+    }
+    .tm-row {
+      display: flex; align-items: center; gap: 8px;
+      padding: 3px 6px;
+      border-radius: 6px;
+    }
+    .tm-row:hover { background: var(--bg-hover); }
+    .tm-color-input {
+      width: 26px; height: 18px;
+      border: none; border-radius: 4px;
+      padding: 0; cursor: pointer; background: none;
+      flex-shrink: 0;
+    }
+    .tm-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+    .tm-color-input::-webkit-color-swatch { border: 1px solid var(--border-mid); border-radius: 4px; }
+    .tm-label {
+      flex: 1; font-size: 0.9rem; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .tm-del {
+      background: none; border: none; cursor: pointer;
+      color: var(--text-dim); font-size: var(--base-font-size, 13px);
+      opacity: 0.5; padding: 0 4px; border-radius: 3px; line-height: 1;
+      transition: opacity 0.1s, color 0.1s;
+      font-family: var(--font-sans);
+    }
+    .tm-del:hover {
+      color: var(--red); opacity: 1;
+      background: color-mix(in srgb, var(--red) 10%, transparent);
+    }
+    .tm-empty {
+      font-size: 0.85rem; color: var(--text-sub); padding: 8px 6px;
+    }
+    .tm-add-row {
+      display: flex; gap: 6px; align-items: center;
+      padding-top: 8px; margin-top: 4px;
+      border-top: 1px solid var(--border);
+    }
+    .tm-new-input {
+      flex: 1; min-width: 0;
+      background: var(--bg-input); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--text);
+      padding: 5px 8px; font-size: 0.88rem;
+      outline: none; font-family: var(--font-sans);
+    }
+    .tm-new-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+    }
+    .tm-new-input::placeholder { color: var(--text-dim); }
     /* ── 简洁模式工具摘要徽章（可展开 diff）── */
     .tool-badge {
       display: block;
@@ -1828,37 +1861,6 @@
     }
     .settings-select:hover { border-color: var(--border-sub); }
     .settings-select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
-    /* 标签色块：整数尺寸网格，不做 scale（缩放后的小圆在 WebView 里边缘发锯齿），
-       全部色块保持原色（压暗会让相邻色相糊成一片），激活态只用外环表示；
-       行距 12px 保证相邻外环互不压盖 */
-    .palette-swatches {
-      display: grid;
-      grid-template-columns: repeat(5, 22px);
-      gap: 12px;
-      padding: 4px 4px 6px;
-    }
-    .palette-swatch {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      cursor: pointer;
-      border: none;
-      outline: none;
-      padding: 0;
-      margin: 0;
-      -webkit-appearance: none;
-      appearance: none;
-      transition: box-shadow 0.12s, filter 0.12s;
-    }
-    .palette-swatch:hover { filter: brightness(1.15); box-shadow: 0 0 0 2px var(--bg-alt), 0 0 0 3px var(--border-sub); }
-    .palette-swatch.active { box-shadow: 0 0 0 2px var(--bg-alt), 0 0 0 4px var(--text-dim); }
-    .palette-swatch.active:hover { filter: brightness(1.15); box-shadow: 0 0 0 2px var(--bg-alt), 0 0 0 4px var(--text); }
-    .palette-swatch:focus-visible { outline: 2px solid var(--sel); outline-offset: 5px; }
-    .palette-hint {
-      font-size: 0.85rem;
-      color: var(--text-sub);
-      margin-top: 4px;
-    }
     .settings-value {
       font-size: 0.88rem;
       color: var(--text-muted);
@@ -2207,15 +2209,12 @@
     </div>
   </div>
 
-  <!-- 标签编辑弹窗（多标签：pill 删除 + 输入添加）-->
+  <!-- 标签选择弹窗（从注册表点选）-->
   <div id="tag-modal">
     <div id="tag-modal-dialog">
       <div id="tag-modal-label" data-i18n="tag_modal_label">编辑标签</div>
-      <div id="tag-pills"></div>
-      <div id="tag-modal-add-row">
-        <input id="tag-input" type="text" data-i18n-placeholder="tag_input_placeholder" placeholder="输入新标签，回车添加" autocomplete="off" spellcheck="false" />
-        <button id="tag-add-btn" type="button" data-i18n="tag_add">添加</button>
-      </div>
+      <div id="tag-chips" class="tag-chips-grid"></div>
+      <div class="tag-assign-hint" data-i18n="tag_assign_hint">点击标签为当前会话勾选 / 取消</div>
       <div id="tag-modal-actions">
         <button class="input-modal-btn cancel" id="tag-modal-cancel" data-i18n="cancel">取消</button>
         <button class="input-modal-btn ok" id="tag-modal-ok" data-i18n="save">保存</button>
@@ -2307,13 +2306,17 @@
     </div>
   </div>
 
-  <!-- 设置弹窗：标签色 -->
-  <div id="sp-palette" class="settings-popover">
-    <div class="sp-title" data-i18n="sp_tags">标签配色</div>
-    <div class="sp-row" style="flex-wrap:wrap">
-      <div class="palette-swatches" id="settings-palette"></div>
+  <!-- 设置弹窗：标签管理 -->
+  <div id="sp-palette" class="settings-popover" style="min-width:280px">
+    <div class="sp-title" data-i18n="sp_tags">标签管理</div>
+    <div id="tag-manager-list" class="tm-list"></div>
+    <div class="tm-add-row">
+      <input id="tm-new-name" type="text" class="tm-new-input"
+        data-i18n-placeholder="tag_new_name_placeholder"
+        placeholder="新标签名称，回车新建" autocomplete="off" spellcheck="false" />
+      <input id="tm-new-color" type="color" class="tm-color-input" value="#6366f1" title="选择颜色" />
+      <button id="tm-add-btn" class="settings-btn-small" type="button" data-i18n="tag_add">新建</button>
     </div>
-    <div class="sp-row" style="font-size:0.78rem;color:var(--text-sub);padding-top:2px" data-i18n="palette_hint">点击色块切换，至少保留一种颜色</div>
   </div>
 
   <!-- 设置弹窗：服务 -->

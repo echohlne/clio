@@ -12,7 +12,7 @@ import {
 } from './session-view.ts'
 import {
   appSettings, tagColor, applyFonts, applyTheme, applyFontSize,
-  initSettingsPanel, matchHotkey, closeAllPopovers,
+  initSettingsPanel, matchHotkey, closeAllPopovers, loadTagRegistry,
 } from './settings.ts'
 import {
   VIRTUAL_CHUNK, appendMsg, fmtBytes, setViewMode,
@@ -731,80 +731,60 @@ document.getElementById('ctx-tag')?.addEventListener('click', () => {
   })
 })
 
-// ── 标签编辑弹窗（pill 删除 + 输入框添加）────────────────────────────────
+// ── 标签选择弹窗（注册表里的标签以 chip 呈现，点选切换）────────────────────
 
 function showTagDialog(initialTags: string[], onSave: (tags: string[]) => void): void {
   const overlay = document.getElementById('tag-modal')!
-  const pillsEl = document.getElementById('tag-pills')!
-  const tagInput = document.getElementById('tag-input') as HTMLInputElement
-  const addBtn = document.getElementById('tag-add-btn')!
+  const chipsEl = document.getElementById('tag-chips')!
   const okBtn = document.getElementById('tag-modal-ok')!
   const cancelBtn = document.getElementById('tag-modal-cancel')!
 
-  let tags = [...initialTags]
+  const selected = new Set(initialTags)
+  const registry = loadTagRegistry()
 
-  function renderPills(): void {
-    pillsEl.innerHTML = ''
-    if (tags.length === 0) {
+  function renderChips(): void {
+    chipsEl.innerHTML = ''
+    if (registry.length === 0) {
       const hint = document.createElement('span')
       hint.className = 'tag-empty-hint'
-      hint.textContent = t('tag_empty_hint')
-      pillsEl.appendChild(hint)
+      hint.textContent = t('tag_registry_empty')
+      chipsEl.appendChild(hint)
       return
     }
-    for (const t of tags) {
-      const pill = document.createElement('span')
-      pill.className = 'tag-pill'
-      pill.textContent = t
-      const rm = document.createElement('button')
-      rm.className = 'tag-pill-remove'
-      rm.type = 'button'
-      rm.textContent = '×'
-      rm.title = `删除 ${t}`
-      rm.addEventListener('click', () => {
-        tags = tags.filter((x) => x !== t)
-        renderPills()
+    for (const def of registry) {
+      const chip = document.createElement('button')
+      chip.type = 'button'
+      chip.className = 'tag-chip-select' + (selected.has(def.name) ? ' selected' : '')
+      chip.textContent = def.name
+      const c = def.color
+      chip.style.cssText = selected.has(def.name)
+        ? `background:${c}33;color:${c};border-color:${c}88`
+        : `color:${c};border-color:${c}44`
+      chip.addEventListener('click', () => {
+        if (selected.has(def.name)) selected.delete(def.name)
+        else selected.add(def.name)
+        renderChips()
       })
-      pill.appendChild(rm)
-      pillsEl.appendChild(pill)
+      chipsEl.appendChild(chip)
     }
-  }
-
-  function addTag(): void {
-    const v = tagInput.value.trim()
-    if (v === '' || tags.includes(v)) { tagInput.value = ''; return }
-    tags = [...tags, v]
-    tagInput.value = ''
-    renderPills()
-    tagInput.focus()
   }
 
   function finish(save: boolean): void {
     overlay.classList.remove('visible')
-    addBtn.removeEventListener('click', addTag)
     okBtn.removeEventListener('click', onOk)
     cancelBtn.removeEventListener('click', onCancel)
-    tagInput.removeEventListener('keydown', onKeydown)
     overlay.removeEventListener('mousedown', onBackdrop)
-    if (save) onSave(tags)
+    if (save) onSave([...selected])
   }
   function onOk() { finish(true) }
   function onCancel() { finish(false) }
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter') { e.preventDefault(); addTag() }
-    if (e.key === 'Escape') { e.preventDefault(); finish(false) }
-  }
   function onBackdrop(e: MouseEvent) { if (e.target === overlay) finish(false) }
 
-  renderPills()
-  tagInput.value = ''
+  renderChips()
   overlay.classList.add('visible')
-  setTimeout(() => tagInput.focus(), 30)
 
-  addBtn.addEventListener('click', addTag)
   okBtn.addEventListener('click', onOk)
   cancelBtn.addEventListener('click', onCancel)
-  tagInput.addEventListener('keydown', onKeydown)
   overlay.addEventListener('mousedown', onBackdrop)
 }
 

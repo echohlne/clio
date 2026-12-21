@@ -24,7 +24,7 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     // 设置弹窗标题
     sp_appearance: '外观',
     sp_session: '会话配置',
-    sp_tags: '标签配色',
+    sp_tags: '标签管理',
     sp_service: '服务状态',
     sp_hotkeys: '快捷键',
     // 外观设置
@@ -178,17 +178,14 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     export_html_failed: '导出 HTML 失败',
     export_jsonl_failed: '导出 JSONL 失败',
     exported_to: '已导出到 {path}',
-    // 标签弹窗
+    // 标签弹窗 / 标签管理
     tag_modal_label: '编辑标签',
-    tag_empty_hint: '暂无标签',
-    tag_input_placeholder: '输入新标签，回车添加',
-    tag_add: '添加',
-    save: '保存',
-    cancel: '取消',
-    rename_dialog: '重命名会话：',
-    confirm: '确定',
     tag_dialog_label: '设置标签（留空清除）：',
     tag_del_prefix: '删除 ',
+    tag_registry_empty: '暂无标签，请在下方新建',
+    tag_pick_color: '点击更改颜色',
+    tag_new_name_placeholder: '新标签名称，回车新建',
+    tag_assign_hint: '点击标签为当前会话勾选 / 取消',
     // 快捷键
     hk_cmd_palette: '命令面板',
     hk_find: '会话内搜索',
@@ -224,7 +221,6 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     search_truncated: '命中过多，仅显示前 500 条',
     search_hit_hidden: '该命中在简洁模式下不显示（工具结果/推理），已定位到相邻消息',
     // 其他
-    palette_hint: '点击色块切换，至少保留一种颜色',
     scroll_to_bottom: '回到底部',
     new_messages: '↓ {n} 条新消息，点击回到底部',
   },
@@ -248,7 +244,7 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     // settings popover titles
     sp_appearance: 'Appearance',
     sp_session: 'Session',
-    sp_tags: 'Tag Colors',
+    sp_tags: 'Tag Manager',
     sp_service: 'Service',
     sp_hotkeys: 'Hotkeys',
     // appearance
@@ -402,17 +398,14 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     export_html_failed: 'HTML export failed',
     export_jsonl_failed: 'JSONL export failed',
     exported_to: 'Exported to {path}',
-    // tag modal
+    // tag modal / tag manager
     tag_modal_label: 'Edit Tags',
-    tag_empty_hint: 'No tags',
-    tag_input_placeholder: 'New tag, press Enter to add',
-    tag_add: 'Add',
-    save: 'Save',
-    cancel: 'Cancel',
-    rename_dialog: 'Rename session:',
-    confirm: 'OK',
     tag_dialog_label: 'Set tags (leave empty to clear):',
     tag_del_prefix: 'Remove ',
+    tag_registry_empty: 'No tags yet — create one below',
+    tag_pick_color: 'Click to change color',
+    tag_new_name_placeholder: 'New tag name, press Enter',
+    tag_assign_hint: 'Click a tag to toggle it for this session',
     // hotkeys
     hk_cmd_palette: 'Command Palette',
     hk_find: 'Find in Session',
@@ -448,7 +441,6 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     search_truncated: 'Too many hits — showing the first 500',
     search_hit_hidden: 'This hit is hidden in Clean view (tool result / thinking) — jumped to a nearby message',
     // misc
-    palette_hint: 'Click to toggle, keep at least one color',
     scroll_to_bottom: 'Scroll to bottom',
     new_messages: '↓ {n} new messages',
   },

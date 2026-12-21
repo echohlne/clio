@@ -86,8 +86,46 @@ export function applyFontSize(size: number): void {
   document.body.classList.remove('font-small', 'font-large')
 }
 
-/** 按标签名 hash 从用户配置的调色板取色 */
+// ── 标签注册表（全局统一管理，每个标签显式指定颜色）──────────────────────────
+
+export interface TagDef {
+  name: string
+  color: string   // hex "#rrggbb"
+}
+
+const TAG_REGISTRY_KEY = 'clio-tag-registry'
+
+/** 新建标签时的默认颜色（按已有数量循环取用） */
+export const TAG_DEFAULT_COLORS = [
+  '#6366f1', '#4493f8', '#f59e0b', '#10b981',
+  '#ef4444', '#8b5cf6', '#06b6d4', '#f97316',
+]
+
+export function loadTagRegistry(): TagDef[] {
+  try {
+    const raw = localStorage.getItem(TAG_REGISTRY_KEY)
+    if (raw === null) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return (parsed as Array<{ name?: unknown; color?: unknown }>)
+      .filter((t): t is TagDef =>
+        typeof t.name === 'string' && t.name !== '' &&
+        typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color))
+  } catch { return [] }
+}
+
+export function saveTagRegistry(tags: TagDef[]): void {
+  localStorage.setItem(TAG_REGISTRY_KEY, JSON.stringify(tags))
+}
+
+/** 标签取样式：优先注册表里该标签的显式颜色；未注册的旧标签回退 hash 配色 */
 export function tagColor(tag: string): string {
+  const def = loadTagRegistry().find(t => t.name === tag)
+  if (def !== undefined) {
+    const c = def.color
+    return `background:${c}1f;color:${c};border:1px solid ${c}55`
+  }
+  // 回退：老 sidecar 里已存在、但尚未在注册表中定义的标签
   let h = 0
   for (let i = 0; i < tag.length; i++) h = (h * 31 + tag.charCodeAt(i)) & 0xffff
   const palette = appSettings.tagPalette.length > 0 ? appSettings.tagPalette : DEFAULT_SETTINGS.tagPalette
@@ -95,52 +133,69 @@ export function tagColor(tag: string): string {
   return `background:color-mix(in srgb,hsl(${String(hue)},75%,55%) 16%,transparent);color:hsl(${String(hue)},75%,62%);border:1px solid color-mix(in srgb,hsl(${String(hue)},65%,55%) 32%,transparent)`
 }
 
-export const PALETTE_PRESETS: Array<{ hue: number; name: string }> = [
-  { hue:   5, name: '红'   },
-  { hue:  45, name: '橙'   },
-  { hue:  80, name: '黄'   },
-  { hue: 115, name: '黄绿' },
-  { hue: 155, name: '绿'   },
-  { hue: 185, name: '青'   },
-  { hue: 210, name: '蓝'   },
-  { hue: 250, name: '靛蓝' },
-  { hue: 285, name: '紫'   },
-  { hue: 320, name: '粉'   },
-]
-
-export function renderPaletteSwatches(onPaletteChanged: () => void): void {
-  const container = document.getElementById('settings-palette')
+/** 标签管理面板：列出已定义标签（改名 / 换色 / 删除），由 sp-palette 弹窗承载 */
+export function renderTagManager(onChanged: () => void): void {
+  const container = document.getElementById('tag-manager-list')
   if (container === null) return
   container.innerHTML = ''
+  const tags = loadTagRegistry()
 
-  const addSwatch = (hue: number, label: string): void => {
-    const btn = document.createElement('button')
-    btn.className = 'palette-swatch'
-    btn.type = 'button'
-    btn.title = label
-    btn.style.background = `hsl(${String(hue)},60%,45%)`
-    if (appSettings.tagPalette.includes(hue)) btn.classList.add('active')
-    btn.addEventListener('click', () => {
-      if (appSettings.tagPalette.includes(hue)) {
-        if (appSettings.tagPalette.length <= 1) return   // 至少保留一种颜色
-        appSettings.tagPalette = appSettings.tagPalette.filter(h => h !== hue)
-      } else {
-        appSettings.tagPalette = [...appSettings.tagPalette, hue]
+  if (tags.length === 0) {
+    const hint = document.createElement('div')
+    hint.className = 'tm-empty'
+    hint.textContent = t('tag_registry_empty')
+    container.appendChild(hint)
+    return
+  }
+
+  for (const tag of tags) {
+    const row = document.createElement('div')
+    row.className = 'tm-row'
+
+    const colorInput = document.createElement('input')
+    colorInput.type = 'color'
+    colorInput.value = tag.color
+    colorInput.className = 'tm-color-input'
+    colorInput.title = t('tag_pick_color')
+    colorInput.addEventListener('input', () => {
+      const reg = loadTagRegistry()
+      const idx = reg.findIndex(x => x.name === tag.name)
+      if (idx !== -1) {
+        reg[idx] = { name: reg[idx]!.name, color: colorInput.value }
+        saveTagRegistry(reg)
+        onChanged()
       }
-      saveSettings(appSettings)
-      onPaletteChanged()
-      renderPaletteSwatches(onPaletteChanged)   // 重绘，保证激活态与调色板一致
     })
-    container.appendChild(btn)
-  }
 
-  for (const preset of PALETTE_PRESETS) addSwatch(preset.hue, preset.name)
+    const label = document.createElement('span')
+    label.className = 'tm-label'
+    label.textContent = tag.name
+    label.title = tag.name
+    label.style.color = tag.color
 
-  // 旧版调色板里已下线的色相：仍显示为可取消的色块，避免「已选却看不到」
-  const presetHues = new Set(PALETTE_PRESETS.map(p => p.hue))
-  for (const hue of appSettings.tagPalette) {
-    if (!presetHues.has(hue)) addSwatch(hue, `${String(hue)}°`)
+    const delBtn = document.createElement('button')
+    delBtn.className = 'tm-del'
+    delBtn.type = 'button'
+    delBtn.textContent = '×'
+    delBtn.title = `${t('tag_del_prefix')}${tag.name}`
+    delBtn.addEventListener('click', () => {
+      saveTagRegistry(loadTagRegistry().filter(x => x.name !== tag.name))
+      onChanged()
+      renderTagManager(onChanged)
+    })
+
+    row.append(colorInput, label, delBtn)
+    container.appendChild(row)
   }
+}
+
+/** 在注册表里新建标签；重名时返回 false */
+export function addRegistryTag(name: string, color: string): boolean {
+  const reg = loadTagRegistry()
+  if (reg.some(t => t.name === name)) return false
+  reg.push({ name, color })
+  saveTagRegistry(reg)
+  return true
 }
 
 // ── 快捷键系统 ────────────────────────────────────────────────────────────────
@@ -302,7 +357,7 @@ export function syncSettingsUI(): void {
   setActiveSettingsBtn('settings-viewmode', appSettings.viewMode)
   setActiveSettingsBtn('settings-filter', appSettings.filterUserOnly ? 'user' : 'all')
   setActiveSettingsBtn('settings-archived', appSettings.filterArchived ? 'on' : 'off')
-  if (_paletteChangedCallback !== null) renderPaletteSwatches(_paletteChangedCallback)
+  // 标签管理面板按需刷新（弹窗打开时才渲染，不在 syncSettingsUI 里执行）
 }
 
 async function refreshServerStatus(): Promise<void> {
@@ -502,8 +557,36 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
   document.getElementById('sb-btn-palette')?.addEventListener('click', (e) => {
     e.stopPropagation()
     togglePopover('sb-btn-palette', 'sp-palette', () => {
-      if (_paletteChangedCallback !== null) renderPaletteSwatches(_paletteChangedCallback)
+      renderTagManager(() => {
+        if (_paletteChangedCallback !== null) _paletteChangedCallback()
+      })
     })
+  })
+
+  // 新建标签表单
+  const tmNameInput = document.getElementById('tm-new-name') as HTMLInputElement | null
+  const tmColorInput = document.getElementById('tm-new-color') as HTMLInputElement | null
+  const tmAddBtn = document.getElementById('tm-add-btn')
+  const doAddTag = (): void => {
+    const name = tmNameInput?.value.trim() ?? ''
+    if (name === '') return
+    const reg = loadTagRegistry()
+    const color = tmColorInput?.value ??
+      TAG_DEFAULT_COLORS[reg.length % TAG_DEFAULT_COLORS.length]!
+    if (!addRegistryTag(name, color)) return   // 重名：忽略
+    if (tmNameInput !== null) tmNameInput.value = ''
+    // 重置颜色到下一个默认色
+    if (tmColorInput !== null) {
+      tmColorInput.value = TAG_DEFAULT_COLORS[loadTagRegistry().length % TAG_DEFAULT_COLORS.length]!
+    }
+    renderTagManager(() => {
+      if (_paletteChangedCallback !== null) _paletteChangedCallback()
+    })
+    if (_paletteChangedCallback !== null) _paletteChangedCallback()
+  }
+  tmAddBtn?.addEventListener('click', doAddTag)
+  tmNameInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); doAddTag() }
   })
   document.getElementById('sb-btn-service')?.addEventListener('click', (e) => {
     e.stopPropagation()
