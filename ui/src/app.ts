@@ -1133,9 +1133,8 @@ window.addEventListener('DOMContentLoaded', () => {
   })
   void loadSessions()
 
-  // 手动刷新按钮
-  const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement
-  refreshBtn.addEventListener('click', () => { void loadSessions() })
+  // 手动刷新按钮（已移除 DOM；F5 快捷键与 3s 自动轮询仍保留）
+  document.getElementById('refresh-btn')?.addEventListener('click', () => { void loadSessions() })
 
   // F5 快捷键刷新
   document.addEventListener('keydown', (e) => {
