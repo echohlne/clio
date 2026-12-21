@@ -100,6 +100,42 @@ pub async fn get_last_messages(
         .map_err(|e| e.to_string())
 }
 
+/// 调用树用：整段会话消息 + 归属到具体工具调用的子代理（sidechain）线程
+#[tauri::command]
+pub async fn get_tree_messages(
+    state: State<'_, AppState>,
+    session_id: String,
+    count: Option<usize>,
+) -> Result<MessagePage, String> {
+    state
+        .store
+        .get_tree_messages(&session_id, count.unwrap_or(200))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 会话内全文搜索：返回命中的 messageId + 上下文片段（覆盖整段会话，不只是已加载窗口）
+#[tauri::command]
+pub async fn search_session_messages(
+    state: State<'_, AppState>,
+    session_id: String,
+    query: String,
+    limit: Option<usize>,
+) -> Result<serde_json::Value, String> {
+    let limit = limit.unwrap_or(500);
+    // 多要一条用来判断是否被截断，前端据此提示「只显示前 N 条」
+    let mut hits = state
+        .store
+        .search_in_session(&session_id, &query, limit.saturating_add(1))
+        .await
+        .map_err(|e| e.to_string())?;
+    let truncated = hits.len() > limit;
+    if truncated {
+        hits.truncate(limit);
+    }
+    Ok(serde_json::json!({ "hits": hits, "truncated": truncated }))
+}
+
 #[tauri::command]
 pub async fn get_usage(
     state: State<'_, AppState>,
@@ -166,13 +202,33 @@ fn downloads_dir() -> Result<std::path::PathBuf, String> {
     dirs::download_dir().ok_or_else(|| "cannot resolve downloads directory".to_string())
 }
 
+/// 导出文件路径：带时间戳，避免重复导出 / 同前缀会话静默覆盖已有文件
+fn export_path(session_id: &str, ext: &str) -> Result<std::path::PathBuf, String> {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let dir = downloads_dir()?;
+    let stem = export_stem(session_id);
+    // 秒级时间戳仍可能撞名（同一秒导出两次），撞名时追加序号，绝不覆盖已有文件
+    for n in 0..100u32 {
+        let name = if n == 0 {
+            format!("clio-{}-{}.{}", stem, stamp, ext)
+        } else {
+            format!("clio-{}-{}-{}.{}", stem, stamp, n, ext)
+        };
+        let path = dir.join(name);
+        if !path.exists() {
+            return Ok(path);
+        }
+    }
+    Err("cannot find a free export file name".to_string())
+}
+
 /// 导出 HTML：前端渲染好的完整 HTML 字符串由后端落盘，返回绝对路径
 #[tauri::command]
 pub async fn export_session_html(
     session_id: String,
     html: String,
 ) -> Result<serde_json::Value, String> {
-    let path = downloads_dir()?.join(format!("clio-{}.html", export_stem(&session_id)));
+    let path = export_path(&session_id, "html")?;
     std::fs::write(&path, html.into_bytes()).map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "ok": true, "path": path.display().to_string() }))
 }
@@ -192,7 +248,7 @@ pub async fn export_session_jsonl(
         .read_file(&src)
         .await
         .map_err(|e| e.to_string())?;
-    let path = downloads_dir()?.join(format!("clio-{}.jsonl", export_stem(&session_id)));
+    let path = export_path(&session_id, "jsonl")?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "ok": true, "path": path.display().to_string() }))
 }

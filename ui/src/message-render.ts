@@ -4,6 +4,7 @@
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
 import { formatMsgTimeShort as _fmtShort, parseContentParts, classifyMessage } from './pure.ts'
+import type { ContentPart } from './pure.ts'
 import type { ViewMessage } from './session-view.ts'
 import hljs from 'highlight.js/lib/core'
 import { t } from './i18n.ts'
@@ -224,29 +225,70 @@ export function buildDiffBlock(toolName: string, input: Record<string, unknown>)
   return el
 }
 
+/** 导出用：把消息拆成「有结构化数据支撑」的片段（伪造标记会被丢弃） */
+export function exportParts(m: ViewMessage): ContentPart[] {
+  const parts = parseContentParts(m.content)
+  const realTools = m.toolCalls?.length ?? 0
+  const realResults = m.toolResults?.length ?? 0
+  let toolSeen = 0
+  let resultSeen = 0
+  const kept: ContentPart[] = []
+  for (const p of parts) {
+    if (p.kind === 'tool') {
+      if (toolSeen++ >= realTools) continue
+    } else if (p.kind === 'result') {
+      if (resultSeen++ >= realResults) continue
+    }
+    kept.push(p)
+  }
+  return kept
+}
+
+/** 导出用：markdown → 已净化 HTML */
+export function renderMarkdownHtml(content: string): string {
+  return DOMPurify.sanitize(md.render(content), PURIFY_CONFIG)
+}
+
 /** 按视图模式渲染内容到容器 */
-export function renderBodyWithMode(container: HTMLElement, raw: string, mode: 'clean' | 'full'): void {
-  const parts = parseContentParts(raw)
+export function renderBodyWithMode(container: HTMLElement, m: ViewMessage, mode: 'clean' | 'full'): void {
+  const parts = parseContentParts(m.content)
+  // 只渲染有结构化数据支撑的块：正文里伪造的 ⟪tool:…⟫ / ⟪result⟫ 标记直接丢弃，
+  // 否则会话文本可以把自己伪装成工具调用、在简洁模式下被隐藏
+  const realTools = m.toolCalls?.length ?? 0
+  const realResults = m.toolResults?.length ?? 0
+  let toolSeen = 0
+  let resultSeen = 0
   for (const part of parts) {
     if (part.kind === 'text') {
       renderBodyInto(container, part.text)
-    } else if (mode === 'full') {
-      if (part.kind === 'think') {
+      continue
+    }
+    if (part.kind === 'think') {
+      if (mode === 'full') {
         container.appendChild(renderDetailBlock(`💭 ${t('msg_role_assistant')}`, part.text, '#cba6f7'))
-      } else if (part.kind === 'tool') {
-        const name = part.toolName ?? 'tool'
-        container.appendChild(renderDetailBlock(`🔧 工具调用: ${name}`, part.text, '#89b4fa'))
-      } else {
+      }
+      continue
+    }
+    if (part.kind === 'result') {
+      if (resultSeen++ >= realResults) continue
+      if (mode === 'full') {
         container.appendChild(renderDetailBlock(`📋 ${t('calltree_tool_result')}`, part.text, '#a6e3a1'))
       }
-    } else if (mode === 'clean') {
-      if (part.kind === 'tool') {
-        const name = part.toolName ?? 'tool'
-        const skip = new Set([
-          'Bash', 'Read', 'Glob', 'Grep', 'ListAgents', 'ToolSearch', 'AskUserQuestion',
-          'TaskCreate', 'TaskUpdate', 'TaskStop', 'SendMessage', 'Workflow', 'Skill',
-        ])
-        if (!skip.has(name)) {
+      continue
+    }
+    // tool
+    if (toolSeen++ >= realTools) continue
+    if (mode === 'full') {
+      container.appendChild(renderDetailBlock(`🔧 工具调用: ${part.toolName ?? 'tool'}`, part.text, '#89b4fa'))
+      continue
+    }
+    {
+      const name = part.toolName ?? 'tool'
+      const skip = new Set([
+        'Bash', 'Read', 'Glob', 'Grep', 'ListAgents', 'ToolSearch', 'AskUserQuestion',
+        'TaskCreate', 'TaskUpdate', 'TaskStop', 'SendMessage', 'Workflow', 'Skill',
+      ])
+      if (!skip.has(name)) {
           let detail = ''
           let diffSummary = ''
           let parsed: Record<string, unknown> | null = null
@@ -290,8 +332,6 @@ export function renderBodyWithMode(container: HTMLElement, raw: string, mode: 'c
           }
         }
       }
-      // think / result：简洁模式全部跳过
-    }
   }
   if (mode === 'clean' && container.childNodes.length === 0) {
     const placeholder = document.createElement('div')
@@ -345,6 +385,7 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   }
   if (_viewMode === 'clean') {
     if (cls.kind === 'ToolResult') return null
+    if (cls.kind === 'Thinking') return null
     if (cls.kind === 'ToolCall' && !cls.hasSignificantTool) return null
   }
   const div = document.createElement('div')
@@ -389,7 +430,7 @@ export function renderMessage(m: ViewMessage): HTMLElement | null {
   // 可折叠内容区
   const contentDiv = document.createElement('div')
   contentDiv.className = 'msg-content'
-  renderBodyWithMode(contentDiv, m.content, _viewMode)
+  renderBodyWithMode(contentDiv, m, _viewMode)
   bodyWrap.appendChild(contentDiv)
 
   // 折叠后的一行摘要

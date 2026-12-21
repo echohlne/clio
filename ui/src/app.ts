@@ -17,7 +17,7 @@ import {
 import {
   VIRTUAL_CHUNK, appendMsg, fmtBytes, setViewMode,
   resetLastRenderedDate, getLastRenderedDate, setLastRenderedDate,
-  DISPLAY_TZ,
+  DISPLAY_TZ, exportParts, renderMarkdownHtml,
 } from './message-render.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { t, applyI18n } from './i18n.ts'
@@ -52,6 +52,8 @@ interface MessagePageDto {
   cursor: string | null
   hasMore: boolean
   totalCount?: number
+  /** 本页第一条消息的绝对 offset（服务端提供，分页以它为准） */
+  offset?: number
 }
 
 // ── 状态 ──────────────────────────────────────────────────────────────────
@@ -65,6 +67,16 @@ let searchQuery = ''
 // viewMode read via appSettings.viewMode — local var removed (unused)
 /** 上次渲染的会话列表（供相对时间自动刷新用）*/
 let lastSessions: SessionSummaryDto[] = []
+/** 全文搜索进行中：此时列表归 searchFullText 管，轮询不得重绘（否则结果 3 秒内被覆盖） */
+let searchActive = false
+/** 上次渲染列表的数据签名：数据没变就不重绘，避免每 3 秒重建整张列表打断交互 */
+let lastListSig = ''
+/** 从搜索结果点进来时，切换会话后要定位到的消息（必须带会话 id：
+ *  两次点击互相覆盖、或 origSelectSession 提前返回时，不能把 uuid 跳到别的会话上） */
+let pendingJump: { sessionId: string; uuid: string } | null = null
+
+/** 全文搜索片段（带命中消息 uuid，可点击跳转） */
+interface SearchSnippet { snippet: string; messageId: string }
 
 /** 活跃会话状态的快捷访问器（selectedId 非空时才调用） */
 function vs() { return getViewState(selectedId!) }
@@ -133,19 +145,47 @@ function updateScrollBottomBtn(): void {
   }
 }
 
+/** 贴底状态：打开会话时置 true；用户主动上滚后置 false，之后不再自动跟随 */
+let stickToBottom = true
+/** 打开会话 / 程序化滚动期间，滚动事件不允许把贴底状态改掉 */
+let suppressStickUpdate = false
+
+/** 贴底校正：立即 + 下一帧 + 后续两拍各来一次，吸收异步布局
+ *  （token 胶囊回填把头部撑高一行、图片加载、字体替换都会在滚动之后改高度） */
+function requestStick(): void {
+  if (!stickToBottom) return
+  const apply = (): void => {
+    if (!stickToBottom || selectedId === null) return
+    msgArea.scrollTop = msgArea.scrollHeight
+    updateScrollBottomBtn()
+  }
+  apply()
+  requestAnimationFrame(apply)
+  setTimeout(apply, 0)
+  setTimeout(apply, 120)
+}
+
 if (scrollBottomBtn != null) {
   scrollBottomBtn.addEventListener('click', () => {
+    stickToBottom = true
     msgArea.scrollTo({ top: msgArea.scrollHeight, behavior: 'smooth' })
     if (selectedId !== null) vs().unreadCount = 0
     updateScrollBottomBtn()
   })
-  // 滚动时更新可见性 + 到底时清零未读
+  // 滚动时更新可见性 + 到底时清零未读 + 维护贴底状态
   msgArea.addEventListener('scroll', () => {
     const atBottom = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight < 60
+    if (!suppressStickUpdate) stickToBottom = atBottom
     if (atBottom && selectedId !== null) vs().unreadCount = 0
     updateScrollBottomBtn()
   })
 }
+
+// 消息区可视高度变化（头部换行、窗口缩放）与图片加载完成后继续贴底
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => { requestStick() }).observe(msgArea)
+}
+msgArea.addEventListener('load', () => { requestStick() }, true)
 
 function sessionTitle(s: SessionSummaryDto): string {
   return sessionDisplayTitle(s)
@@ -200,7 +240,7 @@ function sessionBranch(s: SessionSummaryDto): string | null {
   return typeof b === 'string' && b !== '' ? b : null
 }
 
-function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, string>): HTMLLIElement {
+function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, SearchSnippet>): HTMLLIElement {
   const li = document.createElement('li')
   const isActive = (Date.now() - s.lastModified) < 60_000
   li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '') + (isActive ? ' active' : '')
@@ -222,9 +262,9 @@ function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, string>
   const activeDot = isActive
     ? '<span class="session-active-dot" title="活跃中（60s内有修改）"></span>'
     : ''
-  const snippet = snippetMap?.get(s.sessionId)
-  const snippetHtml = snippet !== undefined
-    ? `<div class="session-snippet">${escapeHtml(snippet.slice(0, 120))}</div>`
+  const hit = snippetMap?.get(s.sessionId)
+  const snippetHtml = hit !== undefined
+    ? `<div class="session-snippet">${escapeHtml(hit.snippet.slice(0, 160))}</div>`
     : ''
   li.innerHTML = `
     <div class="session-title-row">
@@ -242,12 +282,24 @@ function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, string>
       ${(s.tags ?? []).map((t) => `<span class="session-tag" style="${tagColor(t)}">${escapeHtml(t)}</span>`).join('')}
     </div>
   `
-  li.addEventListener('click', () => { void selectSession(s) })
+  li.addEventListener('click', () => {
+    pendingJump = hit !== undefined ? { sessionId: s.sessionId, uuid: hit.messageId } : null
+    void selectSession(s)
+  })
   li.addEventListener('contextmenu', (e) => { e.preventDefault(); showCtxMenu(e, s) })
   return li
 }
 
-function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, string>): void {
+/** 列表数据签名：没变就不重绘（否则每 3 秒重建整张列表，打断 hover / 滚动 / 选中） */
+function listSignature(list: SessionSummaryDto[]): string {
+  const head = `${selectedId ?? ''}|${appSettings.filterArchived ? '1' : '0'}`
+  return head + '|' + list.map((s) => [
+    s.sessionId, s.lastModified, s.archived ? 1 : 0, s.customTitle ?? '',
+    (s.tags ?? []).join(','), s.isHumanInitiated ? 1 : 0, s.fileSize,
+  ].join(':')).join('|')
+}
+
+function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, SearchSnippet>): void {
   sessionList.innerHTML = ''
   if (list.length === 0) {
     sessionList.innerHTML = `<li class="session-empty">${t('no_sessions')}</li>`
@@ -275,6 +327,8 @@ function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, stri
 // ── 加载会话列表 ──────────────────────────────────────────────────────────
 
 async function loadSessions(): Promise<void> {
+  // 全文搜索进行中：不能再按名称过滤后整表重绘，那会把搜索结果覆盖掉
+  if (searchActive) return
   try {
     const opts: { includeArchived?: boolean; search?: string } = {}
     if (appSettings.filterArchived) opts.includeArchived = true
@@ -284,8 +338,12 @@ async function loadSessions(): Promise<void> {
     const list = filterUserOnly ? rawList.filter((s) => s.isHumanInitiated) : rawList
     const total = filterUserOnly ? list.length : rawTotal
 
-    renderSessions(list)
     lastSessions = list
+    const sig = listSignature(list)
+    if (sig !== lastListSig) {
+      lastListSig = sig
+      renderSessions(list)
+    }
     sessionCount.textContent = String(total)
     statusCountEl.textContent = `共 ${String(total)} 条`
     statusConn.textContent = t('connected')
@@ -297,13 +355,14 @@ async function loadSessions(): Promise<void> {
       const updated = list.find((s) => s.sessionId === selectedId)
       if (updated !== undefined) {
         // 用户未向上滚动时才自动重载（避免打断历史浏览）
-        const atBottom = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight < 120
-        if (atBottom) {
+        if (stickToBottom) {
           void reloadCurrentSession(updated)
         }
       }
     }
   } catch {
+    // 签名必须重置：否则下次成功轮询算出同样的签名 → 跳过重绘，列表永远停在「加载失败」
+    lastListSig = ''
     sessionCount.textContent = '—'
     sessionList.innerHTML = `<li class="session-empty">${t('loading_failed')}</li>`
     statusConn.textContent = t('disconnected')
@@ -314,6 +373,7 @@ async function loadSessions(): Promise<void> {
 // 相对时间自动刷新（30s）：仅重渲染缓存的列表数据，不重新拉取。
 // 右键菜单打开或搜索框聚焦时跳过，避免打断交互。
 setInterval(() => {
+  if (searchActive) return
   if (ctxMenu.style.display === 'block') return
   if (document.activeElement === searchInput) return
   if (lastSessions.length > 0) renderSessions(lastSessions)
@@ -361,9 +421,9 @@ async function reloadCurrentSession(_s: SessionSummaryDto): Promise<void> {
     const frag = document.createDocumentFragment()
     for (const m of fresh) appendMsg(frag, m)
     msgArea.appendChild(frag)
-    const atBottom2 = msgArea.scrollHeight - msgArea.scrollTop - msgArea.clientHeight < 120
-    if (atBottom2) {
-      requestAnimationFrame(() => { msgArea.scrollTop = msgArea.scrollHeight })
+    applyHighlightsToLoaded()   // 新消息可能正是命中，重打高亮
+    if (stickToBottom) {
+      requestStick()
     } else {
       st.unreadCount += fresh.length
       updateScrollBottomBtn()
@@ -379,6 +439,9 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
   const st = vs()
   st.lastModified = s.lastModified
   ctxTarget = s
+  // 新会话默认贴底；渲染期间不让滚动事件把贴底状态改掉
+  stickToBottom = true
+  suppressStickUpdate = true
 
   // 更新右侧标题
   const title = sessionTitle(s)
@@ -413,6 +476,7 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
       metaEl.dataset['token'] = `↑${fmt(u.inputTokens)} ↓${fmt(u.outputTokens)}` +
         (hitRate > 0 ? ` 缓存${hitRate}%` : '')
       renderMetaEl(metaEl)
+      requestStick()   // token 胶囊可能把头部撑高一行，重新贴底
     }).catch(() => { /* ignore */ })
   }
 
@@ -458,10 +522,8 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
       await new Promise((r) => requestAnimationFrame(() => { r(null) }))
     }
   }
-  requestAnimationFrame(() => {
-    msgArea.scrollTop = msgArea.scrollHeight
-    updateScrollBottomBtn()
-  })
+  requestStick()
+  setTimeout(() => { suppressStickUpdate = false }, 200)
 }
 
 
@@ -488,7 +550,7 @@ async function loadMessages(sessionId: string, cursor: string | null, append: bo
 
     if (!append) {
       // 非 append 路径（selectSession 已改用 getLastMessages，此路径目前仅作备用）
-      setWindow(st, page.messages, decodeCursorOffset(cursor))
+      setWindow(st, page.messages, typeof page.offset === 'number' ? page.offset : decodeCursorOffset(cursor))
       msgArea.innerHTML = ''
       if (page.messages.length === 0) {
         msgArea.innerHTML = `<div class="empty-state"><div class="hint">${t('no_messages')}</div><div class="empty-state-sub">${t('empty_sub')}</div></div>`
@@ -496,7 +558,8 @@ async function loadMessages(sessionId: string, cursor: string | null, append: bo
     } else {
       // "加载更早"：prepend 到顶部（在当前最早消息之前插入，日期分隔从最旧日期重算）
       const prevScrollHeight = msgArea.scrollHeight
-      const requestedOffset = decodeCursorOffset(cursor)
+      // offset 以服务端返回为准；cursor 只用来发请求，客户端不再反推（去重后反推会跳消息）
+      const requestedOffset = typeof page.offset === 'number' ? page.offset : decodeCursorOffset(cursor)
       const fresh = prependOlderMessages(st, page.messages, requestedOffset)
       // 先渲染新消息到临时 fragment，再 prepend
       const savedDate = getLastRenderedDate()
@@ -543,7 +606,8 @@ function reRenderMessages(): void {
   const frag = document.createDocumentFragment()
   for (const m of msgs) appendMsg(frag, m)
   msgArea.appendChild(frag)
-  msgArea.scrollTop = msgArea.scrollHeight
+  requestStick()
+  applyHighlightsToLoaded()   // 重渲染后高亮 span 没了，按当前命中重打
 }
 
 // ── 右键菜单 ──────────────────────────────────────────────────────────────
@@ -756,7 +820,7 @@ document.getElementById('ctx-archive')?.addEventListener('click', () => {
 
 // ── 导出为 HTML ────────────────────────────────────────────────────────────
 
-function buildExportHtml(s: SessionSummaryDto, messages: { type: string; content: string; timestamp: number }[]): string {
+function buildExportHtml(s: SessionSummaryDto, messages: MessageDto[]): string {
   const title = sessionTitle(s)
   const rows = messages.map((m) => {
     const role = m.type === 'user' ? t('msg_role_user') : m.type === 'assistant' ? t('msg_role_assistant') : t('msg_role_system')
@@ -767,8 +831,18 @@ function buildExportHtml(s: SessionSummaryDto, messages: { type: string; content
           hour12: false,
         }).format(new Date(m.timestamp)).replace(/\//g, '-')
       : ''
-    const escaped = escapeHtml(m.content)
-    return `<div class="msg ${m.type}"><div class="hdr"><span class="role">${role}</span><span class="ts">${ts}</span></div><pre class="body">${escaped}</pre></div>`
+    // 复用渲染层的片段拆分：正文走 markdown，工具 / 推理 / 结果各自成块，
+    // 不再把 ⟪tool:…⟫ 内部编码原样写进导出文件
+    const body = exportParts(m).map((p) => {
+      if (p.kind === 'text') return `<div class="md">${renderMarkdownHtml(p.text)}</div>`
+      const label = p.kind === 'think'
+        ? t('export_thinking')
+        : p.kind === 'tool'
+          ? `${t('export_tool_call')}: ${escapeHtml(p.toolName ?? 'tool')}`
+          : t('export_tool_result')
+      return `<details class="blk blk-${p.kind}"><summary>${label}</summary><pre>${escapeHtml(p.text)}</pre></details>`
+    }).join('\n')
+    return `<div class="msg ${m.type}"><div class="hdr"><span class="role">${role}</span><span class="ts">${ts}</span></div>${body}</div>`
   }).join('\n')
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -788,6 +862,17 @@ h1{font-size:1.1rem;font-weight:600;color:#9296a6;margin-bottom:16px}
 .msg.user .role{color:#4493f8}
 .ts{font-size:.75rem;color:#9296a6;opacity:.7}
 pre.body{margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:.95rem}
+.md{margin:0;font-size:.95rem}
+.md pre{background:#16161f;border:1px solid #2e2e3c;border-radius:6px;padding:10px 12px;overflow:auto}
+.md code{font-family:Consolas,"Cascadia Mono",monospace;font-size:.88rem}
+.md table{border-collapse:collapse;margin:8px 0}
+.md th,.md td{border:1px solid #2e2e3c;padding:4px 8px}
+.blk{margin:8px 0;border:1px solid #2e2e3c;border-radius:6px;background:#1b1b26}
+.blk summary{cursor:pointer;padding:6px 10px;font-size:.8rem;color:#9296a6;user-select:none}
+.blk pre{margin:0;padding:8px 10px;white-space:pre-wrap;word-break:break-word;font-size:.82rem;color:#b9bcc9;border-top:1px solid #2e2e3c}
+.blk-think summary{color:#cba6f7}
+.blk-tool summary{color:#89b4fa}
+.blk-result summary{color:#a6e3a1}
 </style>
 </head>
 <body>
@@ -803,7 +888,7 @@ document.getElementById('ctx-export-html')?.addEventListener('click', async () =
   hideCtxMenu()
   if (target === null) return
   try {
-    const page = await invoke<{ messages: Array<{ type: string; content: string; timestamp: number }>; totalCount?: number }>(
+    const page = await invoke<{ messages: MessageDto[]; totalCount?: number }>(
       'get_last_messages', { sessionId: target.sessionId, count: 999999 }
     )
     const html = buildExportHtml(target, page.messages)
@@ -847,8 +932,11 @@ searchInput.addEventListener('input', () => {
   searchTimer = setTimeout(() => {
     searchQuery = searchInput.value
     if (searchQuery.trim() !== '') {
+      searchActive = true
       void searchFullText(searchQuery)
     } else {
+      searchActive = false
+      lastListSig = ''
       void loadSessions()
     }
   }, 300)
@@ -858,6 +946,8 @@ searchClearBtn?.addEventListener('click', () => {
   searchInput.value = ''
   if (searchClearBtn !== null) searchClearBtn.style.display = 'none'
   searchQuery = ''
+  searchActive = false
+  lastListSig = ''
   void loadSessions()
 })
 
@@ -901,11 +991,10 @@ const callTree = calltreeArea === null
       jumpToMessage: (uuid: string) => { void jumpToMessage(uuid) },
     })
 
-/** 跳回消息视图并定位到指定消息（目标不在窗口时先向前翻页）*/
-async function jumpToMessage(uuid: string): Promise<void> {
-  if (selectedId === null) return
+/** 目标消息不在已加载窗口时向前翻页，直到把它加载进来 */
+async function ensureMessageLoaded(uuid: string): Promise<boolean> {
   const sid = selectedId
-  switchRightPane('messages')
+  if (sid === null) return false
   const st = vs()
   let guard = 0
   while (!st.messages.some((m) => m.uuid === uuid) && st.hasOlder && guard < 200) {
@@ -913,27 +1002,40 @@ async function jumpToMessage(uuid: string): Promise<void> {
     if (off === null) break
     guard++
     await loadMessages(sid, btoa(JSON.stringify({ offset: off })), true, JUMP_PAGE_SIZE)
-    if (selectedId !== sid) return
+    if (selectedId !== sid) return false
   }
+  return st.messages.some((m) => m.uuid === uuid)
+}
+
+/** 找消息对应的 DOM；简洁模式下目标可能不渲染（纯工具结果 / 推理 / 非显著工具调用），就近取一条已渲染的 */
+function findRenderedNear(uuid: string): HTMLElement | null {
+  const st = vs()
   const idx = st.messages.findIndex((m) => m.uuid === uuid)
-  if (idx === -1) {
-    showToast(t('calltree_jump_not_found'))
-    return
-  }
-  // 目标消息在简洁模式下可能不渲染（纯工具结果 / 非显著工具调用），就近取一条已渲染的
-  let target: HTMLElement | null = null
-  for (let d = 0; d < st.messages.length && target === null; d++) {
+  if (idx === -1) return null
+  for (let d = 0; d < st.messages.length; d++) {
     for (const i of [idx + d, idx - d]) {
       if (i < 0 || i >= st.messages.length) continue
       const found = msgArea.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(st.messages[i]!.uuid)}"]`)
-      if (found !== null) { target = found; break }
+      if (found !== null) return found
     }
   }
+  return null
+}
+
+/** 跳回消息视图并定位到指定消息（目标不在窗口时先向前翻页）*/
+async function jumpToMessage(uuid: string): Promise<void> {
+  if (selectedId === null) return
+  const sid = selectedId
+  switchRightPane('messages')
+  await ensureMessageLoaded(uuid)
+  if (selectedId !== sid) return
+  const target = findRenderedNear(uuid)
   if (target === null) {
     showToast(t('calltree_jump_not_found'))
     return
   }
   target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  stickToBottom = false   // 用户在定位某条消息，之后不再自动贴底
   target.classList.remove('msg-flash')
   void target.offsetWidth
   target.classList.add('msg-flash')
@@ -981,6 +1083,14 @@ selectSession = async (s: SessionSummaryDto): Promise<void> => {
   viewModeBar?.classList.add('visible')   // 选中会话后显示 消息/调用树 切换
   switchRightPane('messages')             // 新会话默认回到消息视图
   await origSelectSession(s)
+  // 从全文搜索结果点进来：定位到命中那条消息。
+  // 双重校验会话 —— origSelectSession 可能因会话被抢切而提前返回，
+  // 或两次点击互相覆盖了 pending；这时不能把 uuid 跳到当前（另一个）会话上
+  const jump = pendingJump
+  pendingJump = null
+  if (jump !== null && jump.sessionId === s.sessionId && selectedId === s.sessionId) {
+    await jumpToMessage(jump.uuid)
+  }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -1001,8 +1111,11 @@ window.addEventListener('DOMContentLoaded', () => {
     if (matchHotkey('refresh', e)) { e.preventDefault(); void loadSessions() }
   })
 
-  // 3 秒自动刷新会话列表（不打断当前选中状态）
-  setInterval(() => { void loadSessions() }, 3_000)
+  // 3 秒自动刷新会话列表（不打断当前选中状态）；搜索中 / 窗口隐藏（缩到托盘）时不跑
+  setInterval(() => {
+    if (searchActive || document.hidden) return
+    void loadSessions()
+  }, 3_000)
 
   // ── 启动时应用持久化设置（主题/字号/字体/语言）──────────────────────
   applyTheme(appSettings.theme)
@@ -1148,7 +1261,9 @@ async function switchToTab(sessionId: string): Promise<void> {
   renderTabBar()
   try {
     const session = await invoke<SessionSummaryDto>('get_session', { sessionId })
-    await origSelectSession(session)
+    // 走包装层：原来直接调 origSelectSession 会跳过「切回消息视图」，
+    // 停在调用树面板时消息区是 display:none，滚动赋值无效
+    await selectSession(session)
   } catch {
     removeTab(sessionId)
   }
@@ -1234,8 +1349,16 @@ document.addEventListener('keydown', (e) => {
 
 // ── 会话内搜索（T2.10）Ctrl+F ─────────────────────────────────────────────
 
-let searchMatchEls: HTMLElement[] = []
-let searchMatchIdx = -1
+/** 整段会话的命中（按会话顺序的 message uuid）—— 覆盖尚未加载的历史消息 */
+let searchHits: string[] = []
+let searchHitIdx = -1
+let searchQueryText = ''
+let searchDebounce: ReturnType<typeof setTimeout> | null = null
+/** 后端命中数超过上限（只返回前 500 条） */
+let searchTruncated = false
+/** 上一轮搜索还在跑：只记下最新查询，等它结束再跑，避免并发多份全量解析 */
+let searchInFlight = false
+let searchQueued: string | null = null
 
 function openSearchBar(): void {
   searchBar.style.display = 'flex'
@@ -1243,27 +1366,129 @@ function openSearchBar(): void {
   searchBarInput.select()
 }
 
+/** 拆掉高亮 span 还原 DOM —— 不整窗重渲染，保住滚动位置 */
+function clearHighlights(): void {
+  for (const span of Array.from(msgArea.querySelectorAll<HTMLElement>('span.search-highlight'))) {
+    const parent = span.parentNode
+    if (parent === null) continue
+    parent.replaceChild(document.createTextNode(span.textContent ?? ''), span)
+    parent.normalize()
+  }
+  for (const el of Array.from(msgArea.querySelectorAll<HTMLElement>('[data-hl="1"]'))) {
+    delete el.dataset['hl']
+  }
+}
+
 function closeSearchBar(): void {
   if (searchBar.style.display === 'none' || searchBar.style.display === '') return
   searchBar.style.display = 'none'
-  searchMatchEls = []; searchMatchIdx = -1; searchBarCount.textContent = ''
-  reRenderMessages()   // 还原高亮
+  // 取消防抖与排队中的查询：否则 180ms 后仍会跑一次搜索，把消息区滚走
+  if (searchDebounce !== null) { clearTimeout(searchDebounce); searchDebounce = null }
+  searchQueued = null
+  clearHighlights()
+  searchHits = []
+  searchHitIdx = -1
+  searchQueryText = ''
+  searchTruncated = false
+  searchBarCount.textContent = ''
 }
 
-function applySearchHighlights(query: string): void {
-  reRenderMessages()   // 先还原干净 DOM
-  if (query.trim() === '') { searchMatchEls = []; searchMatchIdx = -1; searchBarCount.textContent = ''; return }
-  const q = query.toLowerCase()
-  for (const msgEl of Array.from(msgArea.querySelectorAll<HTMLElement>('.msg'))) {
-    walkAndHighlight(msgEl, q)
+/** 给已渲染的命中消息打高亮（每条消息只打一次，重复打会套出嵌套 span） */
+function applyHighlightsToLoaded(): void {
+  const q = searchQueryText.toLowerCase()
+  if (q === '') return
+  for (const uuid of searchHits) {
+    const el = msgArea.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(uuid)}"]`)
+    if (el === null || el.dataset['hl'] === '1') continue
+    walkAndHighlight(el, q)
+    el.dataset['hl'] = '1'
   }
-  searchMatchEls = Array.from(msgArea.querySelectorAll<HTMLElement>('.search-highlight'))
-  searchBarCount.textContent = searchMatchEls.length === 0 ? t('no_match') : `1/${String(searchMatchEls.length)}`
-  if (searchMatchEls.length > 0) { searchMatchIdx = 0; jumpMatch(0) }
+}
+
+/** 会话内搜索入口：串行化，连续输入只跑最后一次（后端整段解析，不能并发堆积） */
+async function runSessionSearch(query: string): Promise<void> {
+  if (searchInFlight) {
+    searchQueued = query
+    return
+  }
+  searchInFlight = true
+  try {
+    await runSessionSearchOnce(query)
+  } finally {
+    searchInFlight = false
+  }
+  const next = searchQueued
+  searchQueued = null
+  if (next !== null && next !== query) void runSessionSearch(next)
+}
+
+/** 会话内搜索：后端按解析后的正文匹配整段会话，返回命中的 messageId */
+async function runSessionSearchOnce(query: string): Promise<void> {
+  const sid = selectedId
+  clearHighlights()
+  searchHits = []
+  searchHitIdx = -1
+  searchQueryText = query
+  searchTruncated = false
+  if (sid === null || query.trim() === '') {
+    searchBarCount.textContent = ''
+    return
+  }
+  try {
+    const { hits, truncated } = await invoke<{
+      hits: Array<{ messageId: string; snippet: string }>
+      truncated?: boolean
+    }>('search_session_messages', { sessionId: sid, query, limit: 500 })
+    if (sid !== selectedId || query !== searchQueryText) return
+    searchHits = hits.map((h) => h.messageId).filter((id) => id !== '')
+    searchTruncated = truncated === true
+  } catch {
+    searchBarCount.textContent = t('search_failed')
+    return
+  }
+  if (searchHits.length === 0) {
+    searchBarCount.textContent = t('no_match')
+    return
+  }
+  if (searchTruncated) showToast(t('search_truncated'))
+  applyHighlightsToLoaded()
+  await focusSearchHit(0)
+}
+
+/** 定位到第 index 个命中：不在已加载窗口时先向前翻页 */
+async function focusSearchHit(index: number): Promise<void> {
+  const n = searchHits.length
+  if (n === 0) return
+  const idx = ((index % n) + n) % n
+  const uuid = searchHits[idx]!
+  const sid = selectedId
+  await ensureMessageLoaded(uuid)
+  if (sid !== selectedId) return
+  applyHighlightsToLoaded()
+  const target = findRenderedNear(uuid)
+  if (target === null) {
+    showToast(t('calltree_jump_not_found'))
+    return
+  }
+  for (const m of Array.from(msgArea.querySelectorAll<HTMLElement>('.search-highlight.active'))) {
+    m.classList.remove('active')
+  }
+  const spans = Array.from(target.querySelectorAll<HTMLElement>('.search-highlight'))
+  spans[0]?.classList.add('active')
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  stickToBottom = false   // 用户在逐条看命中，之后不再自动贴底
+  searchHitIdx = idx
+  searchBarCount.textContent = `${String(idx + 1)}/${String(n)}${searchTruncated ? '+' : ''}`
+  // 命中消息本身在简洁模式下不渲染（纯工具结果 / 推理 / 非显著工具调用）：
+  // 明确告诉用户，而不是只把邻居滚过来、计数照常显示
+  if (msgArea.querySelector<HTMLElement>(`[data-uuid="${CSS.escape(uuid)}"]`) === null) {
+    showToast(t('search_hit_hidden'))
+  }
 }
 
 function walkAndHighlight(el: Element, q: string): void {
   if (el.classList.contains('code-body')) return
+  if (el.classList.contains('search-highlight')) return
   for (const node of Array.from(el.childNodes)) {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent ?? ''
@@ -1288,40 +1513,23 @@ function walkAndHighlight(el: Element, q: string): void {
   }
 }
 
-function jumpMatch(idx: number): void {
-  if (searchMatchEls.length === 0) return
-  for (const m of searchMatchEls) m.classList.remove('active')
-  const target = searchMatchEls[idx]
-  if (target === undefined) return
-  target.classList.add('active')
-  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  searchBarCount.textContent = `${String(idx + 1)}/${String(searchMatchEls.length)}`
-}
-
-searchBarInput.addEventListener('input', () => { applySearchHighlights(searchBarInput.value) })
+searchBarInput.addEventListener('input', () => {
+  if (searchDebounce !== null) clearTimeout(searchDebounce)
+  const q = searchBarInput.value
+  searchDebounce = setTimeout(() => { void runSessionSearch(q) }, 180)
+})
 searchBarInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault()
-    if (searchMatchEls.length === 0) return
-    if (e.shiftKey) {
-      searchMatchIdx = (searchMatchIdx - 1 + searchMatchEls.length) % searchMatchEls.length
-    } else {
-      searchMatchIdx = (searchMatchIdx + 1) % searchMatchEls.length
-    }
-    jumpMatch(searchMatchIdx)
+    if (searchHits.length === 0) return
+    void focusSearchHit(e.shiftKey ? searchHitIdx - 1 : searchHitIdx + 1)
   } else if (e.key === 'Escape') { closeSearchBar() }
 })
 searchBarPrev.addEventListener('click', () => {
-  if (searchMatchEls.length > 0) {
-    searchMatchIdx = (searchMatchIdx - 1 + searchMatchEls.length) % searchMatchEls.length
-    jumpMatch(searchMatchIdx)
-  }
+  if (searchHits.length > 0) void focusSearchHit(searchHitIdx - 1)
 })
 searchBarNext.addEventListener('click', () => {
-  if (searchMatchEls.length > 0) {
-    searchMatchIdx = (searchMatchIdx + 1) % searchMatchEls.length
-    jumpMatch(searchMatchIdx)
-  }
+  if (searchHits.length > 0) void focusSearchHit(searchHitIdx + 1)
 })
 searchBarClose.addEventListener('click', () => { closeSearchBar() })
 document.addEventListener('keydown', (e) => {
@@ -1355,16 +1563,19 @@ document.getElementById('sh-btn-cwd')?.addEventListener('click', () => {
 /** 侧栏全文搜索：调用 search_messages，按 sessionId 分组，渲染匹配会话 */
 async function searchFullText(query: string): Promise<void> {
   const q = query.trim()
-  if (q === '') { void loadSessions(); return }
+  if (q === '') { searchActive = false; lastListSig = ''; void loadSessions(); return }
+  searchActive = true
   sessionList.innerHTML = `<li class="session-empty">${t('searching')}</li>`
   try {
     const { hits } = await invoke<{ hits: Array<{ messageId: string; sessionId: string; snippet: string }> }>(
       'search_messages', { query: q, limit: 50 }
     )
-    // 按 sessionId 去重，保留首条 snippet
-    const snippetMap = new Map<string, string>()
+    // 按 sessionId 去重，保留首条命中（片段来自解析后的正文，不再是原始 JSON 行）
+    const snippetMap = new Map<string, SearchSnippet>()
     for (const h of hits) {
-      if (!snippetMap.has(h.sessionId)) snippetMap.set(h.sessionId, h.snippet)
+      if (!snippetMap.has(h.sessionId)) {
+        snippetMap.set(h.sessionId, { snippet: h.snippet, messageId: h.messageId })
+      }
     }
     if (snippetMap.size === 0) {
       sessionList.innerHTML = `<li class="session-empty">${t('no_match_msg')}</li>`
@@ -1400,7 +1611,7 @@ initSettingsPanel({
   },
   onFilterUserOnlyChange: (val) => { filterUserOnly = val },
   loadSessions: () => { void loadSessions() },
-  renderSessions: () => { renderSessions(lastSessions) },
+  renderSessions: () => { if (!searchActive) renderSessions(lastSessions) },
   promptDialog: (label, current) => showInputDialog(label, current),
 })
 setViewMode(appSettings.viewMode)

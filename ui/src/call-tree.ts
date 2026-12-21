@@ -1,6 +1,6 @@
 // call-tree.ts — 调用树（时间轴树形视图）
 //
-// 数据源：整段会话的消息（get_last_messages 一次拉全量），在渲染层构建
+// 数据源：整段会话的消息（get_tree_messages 一次拉全量，含子代理线程），在渲染层构建
 //   轮次(turn) → 助手节点 → 工具节点 → 子代理节点 的树，
 // 再按「时间列 + 轨道列（每层一列，带 ├─ / └─ 连线）+ 内容列」渲染。
 //
@@ -36,6 +36,9 @@ export interface CallTreeHost {
 
 /** 单次拉取的消息上限（超大会话只取尾部，避免渲染层内存爆掉） */
 const MAX_MESSAGES = 20_000
+
+/** 消息缓存有效期：子代理运行期间只有 agent-*.jsonl 在变，父文件 mtime 不动 */
+const TREE_CACHE_TTL = 5_000
 
 /** 工具统计面板默认只显示调用次数最多的前 N 种工具（首屏压缩）*/
 const STATS_TOP = 5
@@ -200,7 +203,11 @@ function fmtTok(n: number): string {
 
 /** 去掉 content 里的工具块标记，只留正文 */
 function stripTools(s: string): string {
-  return s.replace(/⟪[^⟫]*⟫[\s\S]*?⟪\/[^⟫]*⟫/g, '').replace(/\s+/g, ' ').trim()
+  // 三种块各自要求配对闭合标签，避免载荷里出现的 ⟪/xxx⟫ 提前截断
+  return s
+    .replace(/⟪think⟫[\s\S]*?⟪\/think⟫|⟪tool:[^⟫]*⟫[\s\S]*?⟪\/tool⟫|⟪result⟫[\s\S]*?⟪\/result⟫/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function oneLine(s: string): string {
@@ -500,7 +507,7 @@ export interface CallTreeController {
 }
 
 export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeController {
-  const msgCache = new Map<string, { lastModified: number; msgs: ViewMessage[]; truncated: boolean }>()
+  const msgCache = new Map<string, { lastModified: number; fetchedAt: number; msgs: ViewMessage[]; truncated: boolean }>()
   const usageCache = new Map<string, { lastModified: number; usage: Usage }>()
 
   let model: Model | null = null
@@ -524,17 +531,26 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
   // ── 数据加载 ──
   async function loadMessages(sid: string, lastModified: number): Promise<{ msgs: ViewMessage[]; truncated: boolean }> {
     const hit = msgCache.get(sid)
-    if (hit && hit.lastModified === lastModified) return { msgs: hit.msgs, truncated: hit.truncated }
-    // 先探一次拿总数，再一次性拉全量（Rust 侧每次调用都会重解析整份 JSONL，分页拉更慢）
-    const probe = await invoke<MessagePageDto>('get_last_messages', { sessionId: sid, count: 1 })
+    if (hit && hit.lastModified === lastModified && Date.now() - hit.fetchedAt < TREE_CACHE_TTL) {
+      return { msgs: hit.msgs, truncated: hit.truncated }
+    }
+    // 先探一次拿总数，再一次性拉全量（分页拉每次都要重解析整份 JSONL，更慢）。
+    // 用 get_tree_messages：它按 toolUseResult.agentId 把 agent-*.jsonl 的子代理线程
+    // 挂到对应工具调用下 —— 只读主文件的话子代理永远挂不上（子代理记录在独立文件里，
+    // 且没有 parentToolUseId）
+    const probe = await invoke<MessagePageDto>('get_tree_messages', { sessionId: sid, count: 1 })
     const total = probe.totalCount ?? probe.messages.length
     const want = Math.min(total, MAX_MESSAGES)
-    const page = want <= probe.messages.length
+    // 探测页可能带子代理消息，必须只按「父消息条数」比较，
+    // 否则会把探测页当成整页接受、丢掉其余父消息
+    const probeMain = probe.messages.filter((m) => m.sidechain !== true).length
+    const page = want <= probeMain
       ? probe
-      : await invoke<MessagePageDto>('get_last_messages', { sessionId: sid, count: want })
+      : await invoke<MessagePageDto>('get_tree_messages', { sessionId: sid, count: want })
     const msgs = page.messages
-    const truncated = total > msgs.length
-    msgCache.set(sid, { lastModified, msgs, truncated })
+    // 用 want 判断截断：合并子代理后 msgs.length 可能大于 total
+    const truncated = total > want
+    msgCache.set(sid, { lastModified, fetchedAt: Date.now(), msgs, truncated })
     return { msgs, truncated }
   }
 

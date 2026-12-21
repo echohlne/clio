@@ -94,6 +94,8 @@ export interface TailPage {
   messages: ViewMessage[]
   hasMore: boolean
   totalCount?: number
+  /** 本页第一条消息的绝对 offset（服务端提供；缺失时才按 totalCount 反推） */
+  offset?: number
 }
 
 export function initFromTailPage(
@@ -102,7 +104,9 @@ export function initFromTailPage(
 ): void {
   st.messages = page.messages.slice()
   st.totalCount = typeof page.totalCount === 'number' ? page.totalCount : page.messages.length
-  st.headOffset = Math.max(0, st.totalCount - st.messages.length)
+  st.headOffset = typeof page.offset === 'number'
+    ? page.offset
+    : Math.max(0, st.totalCount - st.messages.length)
   st.hasOlder = page.hasMore || st.headOffset > 0
   st.tailAnchorUuid = st.messages.length > 0
     ? (st.messages[st.messages.length - 1]?.uuid ?? null)
@@ -151,17 +155,12 @@ export function prependOlderMessages(
 ): ViewMessage[] {
   const known = new Set(st.messages.map((m) => m.uuid))
   const fresh = msgs.filter((m) => !known.has(m.uuid))
-  if (fresh.length > 0) {
-    st.messages = [...fresh, ...st.messages]
-    // fresh 占据绝对区间 [requestedOffset, requestedOffset+fresh.length)
-    st.headOffset = requestedOffset
-    st.hasOlder = st.headOffset > 0
-  } else {
-    // 整页都是已展示消息（totalCount 轻微误差导致的重叠）：只推进 headOffset，
-    // 不越过旧 headOffset，避免跳过未知消息。
-    st.headOffset = Math.min(st.headOffset, requestedOffset + Math.max(msgs.length, 0))
-    st.hasOlder = st.headOffset > 0
-  }
+  if (fresh.length > 0) st.messages = [...fresh, ...st.messages]
+  // 一律以服务端给的页起点为准，且只往前推进不回退。
+  // 整页都是已知消息时也必须推进 —— 否则 nextOlderOffset 会反复算出同一个 offset，
+  // 「加载更早」直接卡死。
+  st.headOffset = Math.min(st.headOffset, requestedOffset)
+  st.hasOlder = st.headOffset > 0
   return fresh
 }
 

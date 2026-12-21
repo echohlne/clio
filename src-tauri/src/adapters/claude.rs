@@ -7,9 +7,9 @@
 // 工具调用块编码为 ⟪tool:Name⟫{json}⟪/tool⟫、工具结果块编码为 ⟪result⟫{json}⟪/result⟫
 // （与渲染层 classifyMessage 约定一致）。
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -22,13 +22,54 @@ use crate::core::model::{
 use crate::core::store::{ListOpts, SessionStore};
 use crate::storage::Storage;
 
+/// 消息缓存最多保留几份会话（LRU）——只留最近打开的，避免整库常驻内存
+const MESSAGE_CACHE_CAP: usize = 2;
+/// 摘要 / 用量缓存条目上限（会话文件被删后条目不会自动消失，需要封顶）
+const SUMMARY_CACHE_CAP: usize = 512;
+const USAGE_CACHE_CAP: usize = 512;
+
+struct CachedSummary {
+    size: u64,
+    modified_ms: u64,
+    /// sidecar 的 (大小, mtime)：改名/打标签只动 sidecar，不看它会读到旧标题
+    sidecar_sig: (u64, u64),
+    session: Session,
+}
+
+struct CachedMessages {
+    path: PathBuf,
+    modified_ms: u64,
+    /// 已解析到文件第几个字节（只算到最后一个完整换行）
+    consumed: u64,
+    fingerprint: u64,
+    messages: Vec<Message>,
+    seen_api_ids: HashSet<String>,
+}
+
+struct CachedUsage {
+    size: u64,
+    modified_ms: u64,
+    usage: TokenUsage,
+}
+
 pub struct ClaudeAdapter {
     storage: Arc<dyn Storage>,
+    /// 会话摘要缓存：列表每 3 秒刷新一次，不能每次都整份重解析 JSONL
+    /// （Arc 包一层，解析要放到阻塞线程池里跑，闭包需要拿走缓存句柄）
+    summary_cache: Arc<Mutex<HashMap<PathBuf, CachedSummary>>>,
+    /// 消息缓存（增量追加）：只解析文件新增的部分
+    message_cache: Arc<Mutex<Vec<CachedMessages>>>,
+    usage_cache: Arc<Mutex<HashMap<PathBuf, CachedUsage>>>,
 }
 
 impl ClaudeAdapter {
     pub fn new(storage: Arc<dyn Storage>) -> Self {
-        Self { storage }
+        Self {
+            storage,
+            summary_cache: Arc::new(Mutex::new(HashMap::new())),
+            message_cache: Arc::new(Mutex::new(Vec::new())),
+            usage_cache: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 
     fn projects_root(&self) -> PathBuf {
@@ -78,6 +119,9 @@ struct RawEntry {
     prompt_source: Option<String>,
     /// origin.kind: "human" = 人在终端发起；缺失/其他 = SDK/子代理/API
     origin: Option<RawOrigin>,
+    /// 子代理调用结束时 Claude 写入的富结果（内含 agentId，指向 agent-<agentId>.jsonl）
+    #[serde(rename = "toolUseResult")]
+    tool_use_result: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,6 +131,9 @@ struct RawOrigin {
 
 #[derive(Debug, Deserialize)]
 struct RawMessage {
+    /// API 消息 id（msg_...）。同一条 API 消息会拆成多行写入，usage 相同 ——
+    /// token 统计必须按它去重，否则会重复累加
+    id: Option<String>,
     role: Option<String>,
     content: Option<serde_json::Value>,
     usage: Option<RawUsage>,
@@ -127,6 +174,35 @@ fn tool_call_summary(name: &str, input: &serde_json::Value) -> String {
     format!("{} {}", name, s).trim().to_string()
 }
 
+/// 标记字符。正文 / 载荷里出现 `⟪` 时，解析阶段统一插入零宽空格转义：
+/// 会话文本无法伪造工具块，真实块的载荷也不会被伪造的闭合标记截断
+/// （渲染层的配对正则认不出转义后的开标记）。
+const MARKER_OPEN: char = '⟪';
+const MARKER_CLOSE: char = '⟫';
+const MARKER_ESCAPE: char = '\u{200B}';
+
+fn escape_markers(s: &str) -> String {
+    if !s.contains(MARKER_OPEN) {
+        return s.to_string();
+    }
+    s.replace(MARKER_OPEN, &format!("{}{}", MARKER_OPEN, MARKER_ESCAPE))
+}
+
+fn unescape_markers(s: &str) -> String {
+    if !s.contains(MARKER_ESCAPE) {
+        return s.to_string();
+    }
+    s.replace(
+        &format!("{}{}", MARKER_OPEN, MARKER_ESCAPE),
+        &MARKER_OPEN.to_string(),
+    )
+}
+
+/// 工具名会直接拼进 `⟪tool:Name⟫`：`⟫` 会截断标记，`⟪` 会被当成嵌套开标记
+fn sanitize_tool_name(name: &str) -> String {
+    escape_markers(&name.replace(MARKER_CLOSE, "⟩"))
+}
+
 /// content 数组 → 渲染层字符串 + 工具调用/结果结构（调用树用）。
 /// text 块直接拼接；tool_use 编码为 ⟪tool:Name⟫{json}⟪/tool⟫，
 /// tool_result 编码为 ⟪result⟫{json}⟪/result⟫。
@@ -137,7 +213,7 @@ fn extract_content_and_tools(
     let mut tool_calls = Vec::new();
     let mut tool_results = Vec::new();
     match content {
-        serde_json::Value::String(s) => (s.clone(), tool_calls, tool_results),
+        serde_json::Value::String(s) => (escape_markers(s), tool_calls, tool_results),
         serde_json::Value::Array(arr) => {
             let mut out = String::new();
             for item in arr {
@@ -145,7 +221,7 @@ fn extract_content_and_tools(
                 match block_type {
                     "text" => {
                         if let Some(t) = item.get("text").and_then(|t| t.as_str()) {
-                            out.push_str(t);
+                            out.push_str(&escape_markers(t));
                         }
                     }
                     "tool_use" | "tool_result" => {
@@ -160,12 +236,18 @@ fn extract_content_and_tools(
                                 .cloned()
                                 .unwrap_or(serde_json::Value::Null),
                         };
+                        // 载荷序列化成文本后同样转义：入参 / 结果里出现 ⟪…⟫ 不会截断真实块
+                        let payload_text = escape_markers(&payload.to_string());
                         if block_type == "tool_use" {
-                            out.push_str(&format!("⟪tool:{}⟫{}⟪/tool⟫", name, payload));
+                            out.push_str(&format!(
+                                "⟪tool:{}⟫{}⟪/tool⟫",
+                                sanitize_tool_name(name),
+                                payload_text
+                            ));
                         } else {
                             // tool_result 单独编码为 ⟪result⟫：渲染层 classifyMessage 靠它识别
                             // 「纯工具结果」消息，避免把结果当成用户输入再画出工具徽标。
-                            out.push_str(&format!("⟪result⟫{}⟪/result⟫", payload));
+                            out.push_str(&format!("⟪result⟫{}⟪/result⟫", payload_text));
                         }
                         if block_type == "tool_use" {
                             let id = item
@@ -204,7 +286,13 @@ fn extract_content_and_tools(
                             });
                         }
                     }
-                    _ => { /* thinking 等其他块：跳过（完整模式后续迭代） */ }
+                    "thinking" => {
+                        // 推理块编码为 ⟪think⟫…⟪/think⟫（完整模式渲染为可折叠块）
+                        if let Some(t) = item.get("thinking").and_then(|t| t.as_str()) {
+                            out.push_str(&format!("⟪think⟫{}⟪/think⟫", escape_markers(t)));
+                        }
+                    }
+                    _ => { /* redacted_thinking 等其他块：跳过 */ }
                 }
             }
             (out, tool_calls, tool_results)
@@ -251,7 +339,15 @@ fn decode_cursor(cursor: &str) -> Option<usize> {
         .map(|n| n as usize)
 }
 
-fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
+/// 把 JSONL 行解析成统一消息。
+/// `base_index` 用于增量解析时延续 fallback id 序号；`seen_api_ids` 跨批次保留，
+/// 保证同一条 API 消息拆出的多行只统计一次 token。
+fn parse_messages(
+    lines: &[String],
+    session_id: &str,
+    base_index: usize,
+    seen_api_ids: &mut HashSet<String>,
+) -> Vec<Message> {
     let mut messages = Vec::new();
     for line in lines {
         let line = line.trim();
@@ -283,23 +379,43 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
             });
 
             let mut extra = HashMap::new();
-            if let Some(u) = &msg.usage {
-                extra.insert(
-                    "tokenUsage".to_string(),
-                    serde_json::json!({
-                        "inputTokens": u.input_tokens,
-                        "outputTokens": u.output_tokens,
-                        "cacheReadTokens": u.cache_read_input_tokens,
-                        "cacheCreationTokens": u.cache_creation_input_tokens,
-                    }),
-                );
+            // 同一条 API 消息会拆成多行（text 一行、tool_use 一行），各行 usage 完全相同；
+            // 只在首次出现时计入，否则 token 用量会被重复累加（实测虚高约 40%）
+            let first_seen = match &msg.id {
+                Some(id) if !id.is_empty() => seen_api_ids.insert(id.clone()),
+                _ => true,
+            };
+            if first_seen {
+                if let Some(u) = &msg.usage {
+                    extra.insert(
+                        "tokenUsage".to_string(),
+                        serde_json::json!({
+                            "inputTokens": u.input_tokens,
+                            "outputTokens": u.output_tokens,
+                            "cacheReadTokens": u.cache_read_input_tokens,
+                            "cacheCreationTokens": u.cache_creation_input_tokens,
+                        }),
+                    );
+                }
+            }
+            // 带 toolUseResult.agentId 的行 = 一次子代理调用结束；调用树靠它把
+            // agent-<agentId>.jsonl 挂到对应的那次工具调用下
+            if let Some(agent_id) = entry
+                .tool_use_result
+                .as_ref()
+                .and_then(|v| v.get("agentId"))
+                .and_then(|v| v.as_str())
+            {
+                if !agent_id.is_empty() {
+                    extra.insert("agentId".to_string(), serde_json::json!(agent_id));
+                }
             }
 
             messages.push(Message {
                 id: entry
                     .uuid
                     .clone()
-                    .unwrap_or_else(|| format!("auto-{}", messages.len())),
+                    .unwrap_or_else(|| format!("auto-{}", base_index + messages.len())),
                 session_id: entry
                     .session_id
                     .clone()
@@ -318,6 +434,301 @@ fn parse_messages(lines: &[String], session_id: &str) -> Vec<Message> {
         }
     }
     messages
+}
+
+// ── 文件读取 / 增量缓存 / 搜索辅助 ──────────────────────────────────────────
+
+/// 从 offset 起读到文件末尾，只返回到最后一个换行为止的完整行。
+/// 返回（行数组, 消耗的字节数）—— 末尾没写完的半行留到下次再读。
+fn read_tail_lines(path: &Path, offset: u64) -> Result<(Vec<String>, usize)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    if offset > 0 {
+        f.seek(SeekFrom::Start(offset))
+            .with_context(|| format!("seek {}", path.display()))?;
+    }
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf)
+        .with_context(|| format!("read {}", path.display()))?;
+    let valid = match buf.iter().rposition(|b| *b == b'\n') {
+        Some(i) => i + 1,
+        None => 0,
+    };
+    let text = String::from_utf8_lossy(&buf[..valid]);
+    Ok((text.lines().map(|s| s.to_string()).collect(), valid))
+}
+
+/// 已解析前缀的指纹：长度 + 首块 + 尾块 + 中间均匀采样的若干块。
+/// 用来判断文件是否被重写（compaction 等），只在指纹一致时才敢走「只解析新增部分」。
+/// 只哈希首尾 4KB 时，中间被原地重写（大小不变）检测不到，会读到脏缓存。
+fn fingerprint(path: &Path, consumed: u64) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    use std::io::{Read, Seek, SeekFrom};
+    const BLOCK: u64 = 4096;
+    const SAMPLES: u64 = 8;
+    if consumed == 0 {
+        return Some(0);
+    }
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    consumed.hash(&mut hasher);
+
+    let mut offsets: Vec<u64> = vec![0];
+    if consumed > BLOCK {
+        let last = consumed - BLOCK;
+        for i in 1..SAMPLES {
+            offsets.push(last * i / SAMPLES);
+        }
+        offsets.push(last);
+    }
+    offsets.sort_unstable();
+    offsets.dedup();
+
+    let mut buf = vec![0u8; BLOCK as usize];
+    for off in offsets {
+        let len = BLOCK.min(consumed - off) as usize;
+        f.seek(SeekFrom::Start(off)).ok()?;
+        f.read_exact(&mut buf[..len]).ok()?;
+        buf[..len].hash(&mut hasher);
+    }
+    Some(hasher.finish())
+}
+
+/// 识别 `⟪think⟫` / `⟪tool:Name⟫` / `⟪result⟫` 开标记，返回（标签名, 标记结束后的字节偏移）。
+/// 裸 `⟪`、转义过的 `⟪`+ZWSP 都不是合法开标记，返回 None。
+fn parse_open_tag(s: &str) -> Option<(&'static str, usize)> {
+    if let Some(rest) = s.strip_prefix("⟪think⟫") {
+        return Some(("think", s.len() - rest.len()));
+    }
+    if let Some(rest) = s.strip_prefix("⟪result⟫") {
+        return Some(("result", s.len() - rest.len()));
+    }
+    if let Some(rest) = s.strip_prefix("⟪tool:") {
+        let end = rest.find(MARKER_CLOSE)?;
+        let name = &rest[..end];
+        if name.is_empty() || name.contains(MARKER_OPEN) {
+            return None;
+        }
+        return Some(("tool", s.len() - rest.len() + end + MARKER_CLOSE.len_utf8()));
+    }
+    None
+}
+
+/// 按配对标记扫描 content。`keep_blocks` = true 时块内容也进结果（搜索用），
+/// false 时整块丢弃（只要正文）。未配对 / 非法的 `⟪` 原样保留，不再过度剥离。
+fn scan_content(s: &str, keep_blocks: bool) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find(MARKER_OPEN) {
+        out.push_str(&rest[..start]);
+        let after = &rest[start..];
+        let Some((tag, body_at)) = parse_open_tag(after) else {
+            out.push_str(&unescape_markers(&after[..MARKER_OPEN.len_utf8()]));
+            rest = &after[MARKER_OPEN.len_utf8()..];
+            continue;
+        };
+        let close = format!("⟪/{}⟫", tag);
+        match after[body_at..].find(&close) {
+            Some(rel) => {
+                if keep_blocks {
+                    out.push_str(&unescape_markers(&after[body_at..body_at + rel]));
+                    out.push(' ');
+                }
+                rest = &after[body_at + rel + close.len()..];
+            }
+            None => {
+                // 没有配对闭合：整段当正文，避免吞掉内容
+                out.push_str(&unescape_markers(after));
+                rest = "";
+            }
+        }
+    }
+    out.push_str(&unescape_markers(rest));
+    out
+}
+
+/// 参与搜索的文本：正文 + 推理块 + 工具入参 / 结果的完整载荷 + 结构化摘要。
+/// 只搜 120 字摘要时，工具输出里的报错、Write/Edit 正文、推理内容全都搜不到。
+fn searchable_text(m: &Message) -> String {
+    let mut hay = scan_content(&m.content, true);
+    for c in &m.tool_calls {
+        hay.push(' ');
+        hay.push_str(&c.name);
+        hay.push(' ');
+        hay.push_str(&c.summary);
+    }
+    for r in &m.tool_results {
+        hay.push(' ');
+        hay.push_str(&r.summary);
+    }
+    hay
+}
+
+/// 命中则返回以命中点为中心的上下文片段（已折叠空白）
+fn match_snippet(m: &Message, q: &str) -> Option<String> {
+    if q.is_empty() {
+        return None;
+    }
+    let hay = searchable_text(m);
+    // 大小写折叠可能改变字符数（İ → i̇），所以建一张 lower 字节 → 原串字节的映射表，
+    // 用它在原串上精确定位命中窗口（按字符数反推会漂移）
+    let mut lower = String::with_capacity(hay.len());
+    let mut map: Vec<usize> = Vec::with_capacity(hay.len() + 1);
+    for (b, ch) in hay.char_indices() {
+        for lc in ch.to_lowercase() {
+            let mut buf = [0u8; 4];
+            let s = lc.encode_utf8(&mut buf);
+            lower.push_str(s);
+            for _ in 0..s.len() {
+                map.push(b);
+            }
+        }
+    }
+    map.push(hay.len());
+
+    let pos = lower.find(q)?;
+    let hit_start = map.get(pos).copied().unwrap_or(0);
+    let hit_end = map
+        .get(pos + q.len())
+        .copied()
+        .unwrap_or(hay.len())
+        .max(hit_start);
+
+    const CTX: usize = 50;
+    let start_b = hay[..hit_start]
+        .char_indices()
+        .rev()
+        .take(CTX)
+        .last()
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    let end_b = hay[hit_end..]
+        .char_indices()
+        .take(CTX)
+        .last()
+        .map(|(i, c)| hit_end + i + c.len_utf8())
+        .unwrap_or(hay.len());
+
+    let body: String = hay[start_b..end_b]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut out = String::new();
+    if start_b > 0 {
+        out.push('…');
+    }
+    out.push_str(&body);
+    if end_b < hay.len() {
+        out.push('…');
+    }
+    Some(out)
+}
+
+/// 查询词含 JSON 转义字符时，原始行预筛会漏命中 —— 这类查询直接解析
+fn needs_direct_parse(q: &str) -> bool {
+    q.chars()
+        .any(|c| c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t' || (c as u32) < 0x20)
+}
+
+/// 子代理文件位置：旧布局 `<project>/agent-<id>.jsonl`，
+/// 新布局 `<project>/<sessionId>/subagents/agent-<id>.jsonl`（实测新会话都是这种）。
+fn agent_file_path(dir: &Path, session_id: &str, agent_id: &str) -> Option<PathBuf> {
+    // agentId 来自文件内容，只允许安全字符，避免拼出目录穿越路径
+    if agent_id.is_empty()
+        || !agent_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    let file = format!("agent-{}.jsonl", agent_id);
+    let flat = dir.join(&file);
+    if flat.exists() {
+        return Some(flat);
+    }
+    let nested = dir.join(session_id).join("subagents").join(&file);
+    if nested.exists() {
+        return Some(nested);
+    }
+    None
+}
+
+fn find_sub(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// 字节级重写 `"sessionId"` 的值：保留原文件字节（非法 UTF-8 不会被 lossy 写坏），
+/// 容忍任意空白写法，只替换值等于 old_id 的字段。
+fn rewrite_session_id(bytes: &[u8], old_id: &str, new_id: &str) -> Vec<u8> {
+    const KEY: &[u8] = b"\"sessionId\"";
+    let old = old_id.as_bytes();
+    let new = new_id.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let Some(rel) = find_sub(&bytes[i..], KEY) else {
+            out.extend_from_slice(&bytes[i..]);
+            break;
+        };
+        let key_pos = i + rel;
+        if key_pos > 0 && bytes[key_pos - 1] == b'\\' {
+            // 出现在字符串值内部（引号被转义），原样输出
+            out.extend_from_slice(&bytes[i..=key_pos]);
+            i = key_pos + 1;
+            continue;
+        }
+        out.extend_from_slice(&bytes[i..key_pos + KEY.len()]);
+        let mut j = key_pos + KEY.len();
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            out.push(bytes[j]);
+            j += 1;
+        }
+        if j >= bytes.len() || bytes[j] != b':' {
+            i = j;
+            continue;
+        }
+        out.push(b':');
+        j += 1;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            out.push(bytes[j]);
+            j += 1;
+        }
+        if j >= bytes.len() || bytes[j] != b'"' {
+            i = j;
+            continue;
+        }
+        out.push(b'"'); // 值的起始引号（结尾引号留给下一轮拷贝）
+        let val_start = j + 1;
+        let mut k = val_start;
+        while k < bytes.len() && bytes[k] != b'"' {
+            if bytes[k] == b'\\' {
+                k += 1;
+            }
+            k += 1;
+        }
+        let value = &bytes[val_start..k.min(bytes.len())];
+        if value == old {
+            out.extend_from_slice(new);
+        } else {
+            out.extend_from_slice(value);
+        }
+        i = k; // 结尾引号留给下一轮拷贝
+    }
+    out
+}
+
+/// 缓存封顶：先清掉文件已不存在的条目，仍超限就整体清空（重新解析比无限增长便宜）
+fn trim_cache<V>(cache: &mut HashMap<PathBuf, V>, cap: usize) {
+    if cache.len() <= cap {
+        return;
+    }
+    cache.retain(|path, _| path.exists());
+    if cache.len() > cap {
+        cache.clear();
+    }
 }
 
 // ── SessionStore 实现 ────────────────────────────────────────────────────────
@@ -345,7 +756,7 @@ impl SessionStore for ClaudeAdapter {
                     continue;
                 }
 
-                if let Ok(session) = self.read_summary(&path).await {
+                if let Ok(session) = self.read_summary_cached(&path).await {
                     if !opts.include_archived && session.archived {
                         continue;
                     }
@@ -377,7 +788,7 @@ impl SessionStore for ClaudeAdapter {
 
     async fn get_session(&self, native_id: &str) -> Result<Session> {
         let path = self.session_path(native_id)?;
-        self.read_summary(&path).await
+        self.read_summary_cached(&path).await
     }
 
     async fn get_messages(
@@ -387,41 +798,151 @@ impl SessionStore for ClaudeAdapter {
         page_size: usize,
     ) -> Result<MessagePage> {
         let path = self.session_path(native_id)?;
-        let lines = self.storage.read_lines(&path).await?;
-        let all = parse_messages(&lines, native_id);
-        let total = all.len();
-        let offset = cursor.and_then(decode_cursor).unwrap_or(0);
-        let slice: Vec<Message> = all.into_iter().skip(offset).take(page_size).collect();
-        let has_more = offset + slice.len() < total;
-        Ok(MessagePage {
-            cursor: if has_more {
-                Some(encode_cursor(offset + slice.len()))
-            } else {
-                None
-            },
-            has_more,
-            total_count: Some(total),
-            messages: slice,
+        let cursor = cursor.map(|c| c.to_string());
+        self.with_messages(&path, native_id, move |all| {
+            let total = all.len();
+            let offset = cursor
+                .as_deref()
+                .and_then(decode_cursor)
+                .unwrap_or(0)
+                .min(total);
+            let end = offset.saturating_add(page_size).min(total);
+            let has_more = end < total;
+            MessagePage {
+                messages: all[offset..end].to_vec(),
+                cursor: if has_more {
+                    Some(encode_cursor(end))
+                } else {
+                    None
+                },
+                has_more,
+                total_count: Some(total),
+                offset: Some(offset),
+            }
         })
+        .await
     }
 
     async fn get_last_messages(&self, native_id: &str, count: usize) -> Result<MessagePage> {
         let path = self.session_path(native_id)?;
-        let lines = self.storage.read_lines(&path).await?;
-        let all = parse_messages(&lines, native_id);
-        let total = all.len();
-        let start = total.saturating_sub(count);
+        self.with_messages(&path, native_id, move |all| {
+            let total = all.len();
+            let start = total.saturating_sub(count);
+            MessagePage {
+                messages: all[start..].to_vec(),
+                cursor: None,
+                has_more: start > 0,
+                total_count: Some(total),
+                offset: Some(start),
+            }
+        })
+        .await
+    }
+
+    async fn get_tree_messages(&self, native_id: &str, limit: usize) -> Result<MessagePage> {
+        let path = self.session_path(native_id)?;
+        let is_agent_file = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.starts_with("agent-"))
+            .unwrap_or(false);
+
+        let (mut window, start, total) = self
+            .with_messages(&path, native_id, move |all| {
+                let start = all.len().saturating_sub(limit);
+                (all[start..].to_vec(), start, all.len())
+            })
+            .await?;
+
+        if is_agent_file {
+            // 子代理文件被单独打开：整段都是 sidechain，直接当普通会话渲染，
+            // 否则调用树会把它们全过滤掉、显示成空树
+            for m in window.iter_mut() {
+                m.sidechain = false;
+                m.parent_tool_use_id = None;
+            }
+            return Ok(MessagePage {
+                messages: window,
+                cursor: None,
+                has_more: start > 0,
+                total_count: Some(total),
+                offset: Some(start),
+            });
+        }
+
+        // 父会话：tool_result 行里的 toolUseResult.agentId → 对应那次工具调用的 id，
+        // 把 agent-<agentId>.jsonl 的消息挂到该工具调用下（子代理线程嵌套）
+        let mut links: Vec<(String, String)> = Vec::new();
+        for m in &window {
+            let Some(agent_id) = m.extra.get("agentId").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if agent_id.is_empty() {
+                continue;
+            }
+            // 一条 tool_result 行可能带多个并行子代理结果，逐个建链（不能只取第一个）
+            for r in &m.tool_results {
+                if r.tool_use_id.is_empty() {
+                    continue;
+                }
+                if !links
+                    .iter()
+                    .any(|(a, t)| a == agent_id && t == &r.tool_use_id)
+                {
+                    links.push((agent_id.to_string(), r.tool_use_id.clone()));
+                }
+            }
+        }
+
+        if let Some(dir) = path.parent().map(|p| p.to_path_buf()) {
+            for (agent_id, tool_use_id) in links {
+                // 总量封顶：子代理消息不突破 limit（调用树靠它限制内存）
+                if window.len() >= limit {
+                    break;
+                }
+                let Some(agent_path) = agent_file_path(&dir, native_id, &agent_id) else {
+                    continue;
+                };
+                let agent_sid = format!("agent-{}", agent_id);
+                let Ok(agent_msgs) = self
+                    .with_messages(&agent_path, &agent_sid, |all| all.to_vec())
+                    .await
+                else {
+                    continue;
+                };
+                for mut m in agent_msgs {
+                    if window.len() >= limit {
+                        break;
+                    }
+                    m.sidechain = true;
+                    m.parent_tool_use_id = Some(tool_use_id.clone());
+                    window.push(m);
+                }
+            }
+        }
+
         Ok(MessagePage {
+            messages: window,
             cursor: None,
             has_more: start > 0,
             total_count: Some(total),
-            messages: all.into_iter().skip(start).collect(),
+            offset: Some(start),
         })
     }
 
     async fn get_usage(&self, native_id: &str) -> Result<TokenUsage> {
         let path = self.session_path(native_id)?;
+        let meta = self.storage.file_meta(&path).await?;
+        {
+            let cache = self.usage_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(hit) = cache.get(&path) {
+                if hit.size == meta.size && hit.modified_ms == meta.modified_ms {
+                    return Ok(hit.usage.clone());
+                }
+            }
+        }
         let lines = self.storage.read_lines(&path).await?;
+        let mut seen: HashSet<String> = HashSet::new();
         let mut usage = TokenUsage::default();
         for line in &lines {
             let entry: RawEntry = match serde_json::from_str(line) {
@@ -430,6 +951,12 @@ impl SessionStore for ClaudeAdapter {
             };
             if let Some(msg) = &entry.message {
                 if let Some(u) = &msg.usage {
+                    // 同一条 API 消息拆成多行写入且 usage 相同，按 message.id 去重
+                    if let Some(id) = &msg.id {
+                        if !id.is_empty() && !seen.insert(id.clone()) {
+                            continue;
+                        }
+                    }
                     usage.input_tokens += u.input_tokens.unwrap_or(0);
                     usage.output_tokens += u.output_tokens.unwrap_or(0);
                     usage.cache_read_tokens += u.cache_read_input_tokens.unwrap_or(0);
@@ -437,15 +964,30 @@ impl SessionStore for ClaudeAdapter {
                 }
             }
         }
+        let mut cache = self.usage_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.insert(
+            path,
+            CachedUsage {
+                size: meta.size,
+                modified_ms: meta.modified_ms,
+                usage: usage.clone(),
+            },
+        );
+        trim_cache(&mut cache, USAGE_CACHE_CAP);
         Ok(usage)
     }
 
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
         let root = self.projects_root();
         let q = query.to_lowercase();
-        let mut hits = Vec::new();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let direct = needs_direct_parse(&q);
 
-        'outer: for dir_res in std::fs::read_dir(&root).into_iter().flatten() {
+        // 先按 mtime 降序收集文件，命中优先给最近的会话
+        let mut files: Vec<(PathBuf, String, u64)> = Vec::new();
+        for dir_res in std::fs::read_dir(&root).into_iter().flatten() {
             let dir = match dir_res {
                 Ok(d) => d.path(),
                 Err(_) => continue,
@@ -467,25 +1009,78 @@ impl SessionStore for ClaudeAdapter {
                     .and_then(|s| s.to_str())
                     .unwrap_or("")
                     .to_string();
-                let lines = match self.storage.read_lines(&path).await {
-                    Ok(l) => l,
-                    Err(_) => continue,
-                };
-                for line in &lines {
-                    if line.to_lowercase().contains(&q) {
-                        hits.push(SearchHit {
-                            message_id: String::new(),
-                            session_id: native_id.clone(),
-                            snippet: line.chars().take(200).collect(),
-                        });
-                        if hits.len() >= limit {
-                            break 'outer;
-                        }
+                let modified = std::fs::metadata(&path)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                files.push((path, native_id, modified));
+            }
+        }
+        files.sort_by_key(|f| std::cmp::Reverse(f.2));
+
+        let mut hits = Vec::new();
+        for (path, native_id, _) in files {
+            if hits.len() >= limit {
+                break;
+            }
+            let lines = match self.storage.read_lines(&path).await {
+                Ok(l) => l,
+                Err(_) => continue,
+            };
+            // 预筛：原始行里没有查询词就跳过，省掉整份 JSON 解析
+            if !direct && !lines.iter().any(|l| l.to_lowercase().contains(&q)) {
+                continue;
+            }
+            let mut seen = HashSet::new();
+            let msgs = parse_messages(&lines, &native_id, 0, &mut seen);
+            for m in &msgs {
+                if let Some(snippet) = match_snippet(m, &q) {
+                    hits.push(SearchHit {
+                        message_id: m.id.clone(),
+                        session_id: native_id.clone(),
+                        snippet,
+                    });
+                    if hits.len() >= limit {
+                        break;
                     }
                 }
             }
         }
         Ok(hits)
+    }
+
+    async fn search_in_session(
+        &self,
+        native_id: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let q = query.to_lowercase();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let path = self.session_path(native_id)?;
+        let sid = native_id.to_string();
+        // 复用增量消息缓存：会话内搜索是逐键触发的，每次整份无缓存解析会拖垮大文件
+        self.with_messages(&path, native_id, move |all| {
+            let mut hits = Vec::new();
+            for m in all {
+                if let Some(snippet) = match_snippet(m, &q) {
+                    hits.push(SearchHit {
+                        message_id: m.id.clone(),
+                        session_id: sid.clone(),
+                        snippet,
+                    });
+                    if hits.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            hits
+        })
+        .await
     }
 
     fn session_file_path(&self, native_id: &str) -> Result<PathBuf> {
@@ -498,12 +1093,49 @@ impl SessionStore for ClaudeAdapter {
     }
 
     async fn fork(&self, native_id: &str) -> Result<String> {
-        // 复制 JSONL 为新 uuid —— Claude resume 时会把新消息写入 fork 后的文件
+        // 复制 JSONL 为新 uuid，并重写文件内每行的 sessionId —— 否则新文件内部 id 与
+        // 文件名不一致，`claude --resume <新id>` 的行为不可预期
         let src = self.session_path(native_id)?;
-        let new_id = uuid_v4();
+        let new_id = uuid_v4()?;
         let dst = src.with_file_name(format!("{}.jsonl", new_id));
         let bytes = self.storage.read_file(&src).await?;
-        self.storage.write_file(&dst, &bytes).await?;
+        // 字节级重写：非法 UTF-8 的行原样保留（from_utf8_lossy 会把副本写坏），
+        // 且容忍 `"sessionId" : "x"` 这类任意空白写法
+        let rewritten = rewrite_session_id(&bytes, native_id, &new_id);
+        self.storage.write_file(&dst, &rewritten).await?;
+
+        // 复制 sidecar（标题 / 标签），归档状态重置为未归档
+        let src_sidecar = src.with_extension("clio.json");
+        if self.storage.exists(&src_sidecar).await {
+            if let Ok(raw) = self.storage.read_file(&src_sidecar).await {
+                if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("archived".to_string(), serde_json::Value::Bool(false));
+                    }
+                    let dst_sidecar = dst.with_extension("clio.json");
+                    let content = serde_json::to_vec_pretty(&v)?;
+                    self.storage.write_file(&dst_sidecar, &content).await?;
+                }
+            }
+        }
+
+        // 复制子代理线程：<project>/<native_id>/subagents/ → <project>/<new_id>/subagents/
+        // 不复制的话，副本里的 toolUseResult.agentId 仍指向源会话的子代理文件
+        if let Some(dir) = src.parent() {
+            let src_sub = dir.join(native_id).join("subagents");
+            if src_sub.is_dir() {
+                let dst_sub = dir.join(&new_id).join("subagents");
+                std::fs::create_dir_all(&dst_sub)
+                    .with_context(|| format!("create_dir_all {}", dst_sub.display()))?;
+                for entry in std::fs::read_dir(&src_sub)? {
+                    let entry = entry?;
+                    if !entry.file_type()?.is_file() {
+                        continue;
+                    }
+                    std::fs::copy(entry.path(), dst_sub.join(entry.file_name()))?;
+                }
+            }
+        }
         Ok(new_id)
     }
 
@@ -513,6 +1145,137 @@ impl SessionStore for ClaudeAdapter {
 }
 
 impl ClaudeAdapter {
+    /// 带增量缓存读取整份会话消息，放到阻塞线程池执行：整份解析可能几百毫秒，
+    /// 不能占着 async runtime 的 worker 线程。
+    async fn with_messages<R>(
+        &self,
+        path: &Path,
+        session_id: &str,
+        f: impl FnOnce(&[Message]) -> R + Send + 'static,
+    ) -> Result<R>
+    where
+        R: Send + 'static,
+    {
+        let cache = Arc::clone(&self.message_cache);
+        let path = path.to_path_buf();
+        let sid = session_id.to_string();
+        tokio::task::spawn_blocking(move || with_messages_cached(&cache, &path, &sid, f))
+            .await
+            .map_err(|e| anyhow::anyhow!("message cache task failed: {}", e))?
+    }
+}
+
+/// 带增量缓存读取整份会话消息；闭包在缓存锁内执行，只克隆真正需要的那一页。
+/// 文件只追加时只解析新增字节（指纹一致才敢走增量），被重写则整份重解析。
+fn with_messages_cached<R>(
+    cache: &Mutex<Vec<CachedMessages>>,
+    path: &Path,
+    session_id: &str,
+    f: impl FnOnce(&[Message]) -> R,
+) -> Result<R> {
+        let meta =
+            std::fs::metadata(path).with_context(|| format!("metadata {}", path.display()))?;
+        let size = meta.len();
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(idx) = cache.iter().position(|c| c.path == path) {
+            let consumed = cache[idx].consumed;
+            let fp = fingerprint(path, consumed);
+            let reusable = size >= consumed
+                && modified_ms >= cache[idx].modified_ms
+                && fp.is_some()
+                && fp == Some(cache[idx].fingerprint);
+            if reusable {
+                if size > consumed {
+                    let (lines, valid) = read_tail_lines(path, consumed)?;
+                    if valid > 0 {
+                        let entry = &mut cache[idx];
+                        let base = entry.messages.len();
+                        let mut seen = std::mem::take(&mut entry.seen_api_ids);
+                        let mut fresh = parse_messages(&lines, session_id, base, &mut seen);
+                        entry.messages.append(&mut fresh);
+                        entry.seen_api_ids = seen;
+                        entry.consumed += valid as u64;
+                    }
+                    let entry = &mut cache[idx];
+                    entry.modified_ms = modified_ms;
+                    entry.fingerprint = fingerprint(path, entry.consumed).unwrap_or(0);
+                }
+                let out = f(&cache[idx].messages);
+                let item = cache.remove(idx);
+                cache.push(item); // LRU：最近使用的挪到末尾
+                return Ok(out);
+            }
+            cache.remove(idx);
+        }
+
+        let (lines, valid) = read_tail_lines(path, 0)?;
+        let mut seen = HashSet::new();
+        let messages = parse_messages(&lines, session_id, 0, &mut seen);
+        let out = f(&messages);
+        cache.push(CachedMessages {
+            path: path.to_path_buf(),
+            modified_ms,
+            consumed: valid as u64,
+            fingerprint: fingerprint(path, valid as u64).unwrap_or(0),
+            messages,
+            seen_api_ids: seen,
+        });
+        while cache.len() > MESSAGE_CACHE_CAP {
+            cache.remove(0);
+        }
+        Ok(out)
+    }
+
+impl ClaudeAdapter {
+    /// 摘要缓存：会话列表每 3 秒刷新一次，命中缓存时只做 stat，不重解析整份 JSONL。
+    /// sidecar 单独签名 —— 改名 / 打标签 / 归档只动 sidecar，jsonl 的 mtime 不变。
+    async fn read_summary_cached(&self, path: &Path) -> Result<Session> {
+        let meta = self.storage.file_meta(path).await?;
+        let sidecar = path.with_extension("clio.json");
+        let sidecar_sig = match std::fs::metadata(&sidecar) {
+            Ok(m) => (
+                m.len(),
+                m.modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0),
+            ),
+            Err(_) => (0, 0),
+        };
+        {
+            let cache = self.summary_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(hit) = cache.get(path) {
+                if hit.size == meta.size
+                    && hit.modified_ms == meta.modified_ms
+                    && hit.sidecar_sig == sidecar_sig
+                {
+                    return Ok(hit.session.clone());
+                }
+            }
+        }
+        let session = self.read_summary(path).await?;
+        let mut cache = self.summary_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.insert(
+            path.to_path_buf(),
+            CachedSummary {
+                size: meta.size,
+                modified_ms: meta.modified_ms,
+                sidecar_sig,
+                session: session.clone(),
+            },
+        );
+        trim_cache(&mut cache, SUMMARY_CACHE_CAP);
+        Ok(session)
+    }
+
     async fn read_summary(&self, path: &std::path::Path) -> Result<Session> {
         let meta = self.storage.file_meta(path).await?;
         let native_id = path
@@ -548,11 +1311,11 @@ impl ClaudeAdapter {
                 if let Some(msg) = &entry.message {
                     if msg.role.as_deref() == Some("user") {
                         if let Some(c) = &msg.content {
+                            // extract_text 只取 text 块，纯 tool_result 消息本来就是空串；
+                            // 不要再按「正文里出现 tool_result 字样」过滤 —— 那会误杀
+                            // 正常提到 tool_result 的用户输入（实测 111 个会话里误杀 6 个）
                             let text = extract_text(c);
-                            if !text.is_empty()
-                                && !text.starts_with("⟪")
-                                && !text.contains("tool_result")
-                            {
+                            if !text.is_empty() {
                                 first_prompt = Some(text.chars().take(200).collect());
                             }
                         }
@@ -582,7 +1345,7 @@ impl ClaudeAdapter {
         }
 
         let (archived, tags, custom_title) =
-            self.read_sidecar_meta(&native_id).await.unwrap_or_default();
+            self.read_sidecar_meta(path).await.unwrap_or_default();
 
         let mut extra = HashMap::new();
         if let Some(branch) = &git_branch {
@@ -610,11 +1373,12 @@ impl ClaudeAdapter {
         })
     }
 
+    /// 读 sidecar：直接由 jsonl 路径推导，避免为拿路径再扫一遍项目目录
     async fn read_sidecar_meta(
         &self,
-        native_id: &str,
+        jsonl_path: &Path,
     ) -> Result<(bool, Vec<String>, Option<String>)> {
-        let path = self.sidecar_path(native_id)?;
+        let path = jsonl_path.with_extension("clio.json");
         if !self.storage.exists(&path).await {
             return Ok((false, vec![], None));
         }
@@ -646,26 +1410,288 @@ fn decode_cwd_dir(dir_name: &str) -> String {
     dir_name.to_string()
 }
 
-/// 简易 UUID v4（不引入 uuid crate；fork 场景足够）
-fn uuid_v4() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    let pid = std::process::id() as u64;
-    let x = ms ^ (pid << 32) ^ rand_seed();
-    format!(
-        "{:016x}{:016x}",
-        x,
-        x.rotate_left(29) ^ 0x9e37_79b9_7f4a_7c15
-    )
+/// 标准 UUID v4（36 位带横线）—— Claude 的 sessionId 就是这个格式，
+/// 之前拼出来的 32 位 hex 会被 CLI 当成非法 id。
+/// 随机源用 getrandom（OS CSPRNG），不再靠 RandomState 哈希时间戳 + pid。
+fn uuid_v4() -> Result<String> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut bytes = [0u8; 16];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| anyhow::anyhow!("OS random source unavailable: {}", e))?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
+    bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant
+    let mut hex = String::with_capacity(32);
+    for b in bytes {
+        hex.push(HEX[(b >> 4) as usize] as char);
+        hex.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    ))
 }
 
-fn rand_seed() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() as u64)
-        .unwrap_or(0)
+#[cfg(test)]
+#[allow(clippy::useless_vec)]
+mod tests {
+    use super::*;
+
+    fn user_line(uuid: &str, text: &str) -> String {
+        serde_json::json!({
+            "type": "user",
+            "uuid": uuid,
+            "timestamp": "2026-12-20T10:00:00.000Z",
+            "message": { "role": "user", "content": text }
+        })
+        .to_string()
+    }
+
+    fn assistant_line(uuid: &str, api_id: &str, blocks: serde_json::Value) -> String {
+        serde_json::json!({
+            "type": "assistant",
+            "uuid": uuid,
+            "timestamp": "2026-12-20T10:00:01.000Z",
+            "message": {
+                "id": api_id,
+                "role": "assistant",
+                "content": blocks,
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 100,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation_input_tokens": 0
+                }
+            }
+        })
+        .to_string()
+    }
+
+    /// 同一条 API 消息拆成多行（text 一行、tool_use 一行）且 usage 相同 →
+    /// 只应统计一次，否则 token 用量虚高（实测约 +40%）
+    #[test]
+    fn usage_counted_once_per_api_message() {
+        let lines = vec![
+            assistant_line(
+                "u1",
+                "msg_1",
+                serde_json::json!([{ "type": "text", "text": "hi" }]),
+            ),
+            assistant_line(
+                "u2",
+                "msg_1",
+                serde_json::json!([{
+                    "type": "tool_use", "id": "t1", "name": "Bash",
+                    "input": { "command": "ls" }
+                }]),
+            ),
+        ];
+        let mut seen = HashSet::new();
+        let msgs = parse_messages(&lines, "s", 0, &mut seen);
+        assert_eq!(msgs.len(), 2, "两行都是真实内容，不能按 message.id 去重丢消息");
+        let with_usage = msgs
+            .iter()
+            .filter(|m| m.extra.contains_key("tokenUsage"))
+            .count();
+        assert_eq!(with_usage, 1, "同一 message.id 只应带一次 usage");
+    }
+
+    /// 纯 thinking 的 assistant 消息以前会被整条丢弃
+    #[test]
+    fn thinking_only_message_is_kept() {
+        let lines = vec![assistant_line(
+            "u1",
+            "msg_1",
+            serde_json::json!([{ "type": "thinking", "thinking": "推理内容" }]),
+        )];
+        let mut seen = HashSet::new();
+        let msgs = parse_messages(&lines, "s", 0, &mut seen);
+        assert_eq!(msgs.len(), 1, "纯 thinking 消息不应被丢弃");
+        assert!(msgs[0].content.contains("⟪think⟫推理内容⟪/think⟫"));
+    }
+
+    /// 父会话里带 toolUseResult.agentId 的 tool_result 行 —— 调用树靠它挂子代理
+    #[test]
+    fn agent_id_and_tool_use_id_captured() {
+        let line = serde_json::json!({
+            "type": "user",
+            "uuid": "u1",
+            "timestamp": "2026-12-20T10:00:02.000Z",
+            "toolUseResult": { "agentId": "abc123" },
+            "message": {
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_1",
+                    "content": "done"
+                }]
+            }
+        })
+        .to_string();
+        let mut seen = HashSet::new();
+        let msgs = parse_messages(&[line], "s", 0, &mut seen);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(
+            msgs[0].extra.get("agentId").and_then(|v| v.as_str()),
+            Some("abc123")
+        );
+        assert_eq!(
+            msgs[0].tool_results.first().map(|r| r.tool_use_id.as_str()),
+            Some("toolu_1")
+        );
+    }
+
+    /// 搜索应匹配解析后的正文，片段里不能出现原始 JSON 字段名
+    #[test]
+    fn search_matches_body_not_raw_json() {
+        let lines = vec![user_line("u1", "帮我看看 tool_result 的用法")];
+        let mut seen = HashSet::new();
+        let msgs = parse_messages(&lines, "s", 0, &mut seen);
+        let snippet = match_snippet(&msgs[0], "tool_result").expect("应命中正文");
+        assert!(!snippet.contains("\"uuid\""), "片段不应是原始 JSON 行");
+        assert!(match_snippet(&msgs[0], "不存在的词").is_none());
+    }
+
+    #[test]
+    fn strip_markers_removes_paired_blocks() {
+        assert_eq!(
+            scan_content("a⟪tool:Bash⟫{\"command\":\"ls\"}⟪/tool⟫b", false),
+            "ab"
+        );
+        assert_eq!(scan_content("a⟪think⟫x⟪/think⟫b", false), "ab");
+        assert_eq!(scan_content("no markers", false), "no markers");
+    }
+
+    /// 增量读取：末尾没写完的半行不消费，补完后才读进来
+    #[test]
+    fn read_tail_lines_only_consumes_complete_lines() {
+        let dir = std::env::temp_dir().join("clio-test-tail-lines");
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let path = dir.join("a.jsonl");
+        std::fs::write(&path, "{\"a\":1}\n{\"b\":2}\n{\"c\":3").expect("write");
+
+        let (lines, valid) = read_tail_lines(&path, 0).expect("read");
+        assert_eq!(lines.len(), 2);
+        assert_eq!(valid, 16, "只消费到最后一个换行");
+
+        let (lines2, valid2) = read_tail_lines(&path, valid as u64).expect("read tail");
+        assert_eq!(lines2.len(), 0, "不完整的末行不消费");
+        assert_eq!(valid2, 0);
+
+        std::fs::write(&path, "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n").expect("rewrite");
+        let (lines3, valid3) = read_tail_lines(&path, valid as u64).expect("read tail again");
+        assert_eq!(lines3.len(), 1);
+        assert_eq!(valid3, 8);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 解析期转义：正文里的 ⟪tool:…⟫ 不能被当成真实工具块
+    #[test]
+    fn forged_markers_in_text_are_escaped() {
+        let line = user_line("u1", "看这个 ⟪tool:Bash⟫{}⟪/tool⟫ 标记");
+        let mut seen = HashSet::new();
+        let msgs = parse_messages(&[line], "s", 0, &mut seen);
+        assert_eq!(msgs.len(), 1);
+        assert!(msgs[0].tool_calls.is_empty(), "伪造标记不能产生工具调用");
+        assert!(msgs[0].content.contains("⟪\u{200B}tool:Bash⟫"));
+    }
+
+    /// 搜索要能命中推理块与工具完整载荷（不只是 120 字摘要）
+    #[test]
+    fn search_covers_thinking_and_full_payload() {
+        let line = assistant_line(
+            "u1",
+            "msg_1",
+            serde_json::json!([
+                { "type": "thinking", "thinking": "需要先查 唯一关键词xyz" },
+                {
+                    "type": "tool_use", "id": "t1", "name": "Bash",
+                    "input": { "command": "echo 藏在入参里的关键词abc" }
+                }
+            ]),
+        );
+        let mut seen = HashSet::new();
+        let msgs = parse_messages(&[line], "s", 0, &mut seen);
+        assert!(match_snippet(&msgs[0], "唯一关键词xyz").is_some());
+        assert!(match_snippet(&msgs[0], "藏在入参里的关键词abc").is_some());
+    }
+
+    /// 未配对 / 裸 ⟪ 不再被整段剥离
+    #[test]
+    fn strip_markers_keeps_unpaired_and_bare_markers() {
+        assert_eq!(
+            scan_content("a⟪b 文本⟪/tool⟫c", false),
+            "a⟪b 文本⟪/tool⟫c"
+        );
+        assert_eq!(scan_content("a⟪tool:Bash⟫x", false), "a⟪tool:Bash⟫x");
+    }
+
+    /// fork 的 sessionId 重写：容忍空白写法、保留非法 UTF-8 字节
+    #[test]
+    fn rewrite_session_id_is_byte_safe() {
+        let old = "11111111-2222-3333-4444-555555555555";
+        let new = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let mut input: Vec<u8> = Vec::new();
+        input.extend_from_slice(b"{\"sessionId\":\"");
+        input.extend_from_slice(old.as_bytes());
+        input.extend_from_slice(b"\",\"x\":\"");
+        input.extend_from_slice(&[0xff, 0xfe]);
+        input.extend_from_slice(b"\"}\n{\"sessionId\" : \"");
+        input.extend_from_slice(old.as_bytes());
+        input.extend_from_slice(b"\",\"y\":1}\n{\"sessionId\":\"other\"}\n");
+
+        let out = rewrite_session_id(&input, old, new);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(text.matches(new).count(), 2, "两种空白写法都要替换");
+        assert!(text.contains("\"sessionId\":\"other\""), "别的 id 不能动");
+        assert!(out.windows(2).any(|w| w == [0xff, 0xfe]), "非法字节必须保留");
+    }
+
+    /// 指纹：中间被原地重写（大小不变）也要失效
+    #[test]
+    fn fingerprint_detects_middle_rewrite() {
+        let dir = std::env::temp_dir().join("clio-test-fingerprint");
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let path = dir.join("a.jsonl");
+        let mut data = vec![b'a'; 200_000];
+        std::fs::write(&path, &data).expect("write");
+        let before = fingerprint(&path, data.len() as u64).expect("fp");
+        data[100_000] = b'b';
+        std::fs::write(&path, &data).expect("rewrite");
+        let after = fingerprint(&path, data.len() as u64).expect("fp");
+        assert_ne!(before, after, "中间重写必须让指纹失效");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 子代理文件两种布局都要能找到（本机新会话都是 <sid>/subagents/ 布局）
+    #[test]
+    fn agent_file_path_supports_both_layouts() {
+        let dir = std::env::temp_dir().join("clio-test-agent-path");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sid-1").join("subagents")).expect("mkdir");
+        std::fs::write(dir.join("agent-flat1.jsonl"), "{}").expect("write");
+        std::fs::write(
+            dir.join("sid-1").join("subagents").join("agent-nested1.jsonl"),
+            "{}",
+        )
+        .expect("write");
+
+        assert_eq!(
+            agent_file_path(&dir, "sid-1", "flat1"),
+            Some(dir.join("agent-flat1.jsonl"))
+        );
+        assert_eq!(
+            agent_file_path(&dir, "sid-1", "nested1"),
+            Some(dir.join("sid-1").join("subagents").join("agent-nested1.jsonl"))
+        );
+        assert_eq!(agent_file_path(&dir, "sid-1", "missing"), None);
+        // 目录穿越必须被拒
+        assert_eq!(agent_file_path(&dir, "sid-1", "../../evil"), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

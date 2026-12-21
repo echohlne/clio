@@ -45,6 +45,26 @@ pub trait SessionStore: Send + Sync {
     /// 跨会话全文搜索
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>>;
 
+    /// 单会话内全文搜索（返回命中的 messageId + 上下文片段）
+    /// 默认显式报错：静默返回空会让前端把「适配器不支持」显示成「无匹配」。
+    async fn search_in_session(
+        &self,
+        native_id: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>> {
+        let _ = (native_id, query, limit);
+        Err(anyhow::anyhow!(
+            "search_in_session is not supported by this adapter"
+        ))
+    }
+
+    /// 调用树用：整段会话消息 + 归属到具体工具调用的子代理（sidechain）线程。
+    /// 默认退化为普通尾部读取；能识别子代理文件的适配器应覆盖它。
+    async fn get_tree_messages(&self, native_id: &str, limit: usize) -> Result<MessagePage> {
+        self.get_last_messages(native_id, limit).await
+    }
+
     // ── 路径 / 元数据 ─────────────────────────────────────────────────────────
 
     /// JSONL 原始文件路径

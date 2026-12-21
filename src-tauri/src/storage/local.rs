@@ -32,7 +32,12 @@ impl Storage for LocalStorage {
         // 原子写入：先写临时文件再 rename，避免写入中途崩溃产生残破文件
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, content).with_context(|| format!("write tmp {}", tmp.display()))?;
-        std::fs::rename(&tmp, path).with_context(|| format!("rename tmp → {}", path.display()))?;
+        if let Err(e) = std::fs::rename(&tmp, path) {
+            // rename 失败时不要把临时文件留在目标目录里（fork 会写到 ~/.claude/projects）
+            let _ = std::fs::remove_file(&tmp);
+            return Err(anyhow::Error::new(e)
+                .context(format!("rename tmp → {}", path.display())));
+        }
         Ok(())
     }
 

@@ -117,6 +117,12 @@ pub struct MessagePage {
     pub cursor: Option<String>,
     pub has_more: bool,
     pub total_count: Option<usize>,
+    /// 本页第一条消息在整份会话里的绝对 offset —— 前端分页以服务端给的值为准，
+    /// 不再自己从 cursor 反推（避免去重后 offset 漂移导致跳消息）。
+    /// `None` = 适配器未提供，前端回退到 cursor / totalCount 反推；
+    /// 不能用 `usize` + `#[serde(default)]`（会被序列化成 0，前端无法区分「没给」和「第一页」）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<usize>,
 }
 
 // ── 搜索 ──────────────────────────────────────────────────────────────────────

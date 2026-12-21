@@ -38,7 +38,9 @@ export function escapeHtml(str: string): string {
 /** 把带标记的原始 content 拆成有序的片段数组 */
 export function parseContentParts(raw: string): ContentPart[] {
   const parts: ContentPart[] = []
-  const tagRe = /⟪(think|tool:[^⟫]+|result)⟫([\s\S]*?)⟪\/(think|tool|result)⟫/g
+  // 三种块各自要求配对的闭合标签：⟪tool:X⟫ 必须由 ⟪/tool⟫ 收尾。
+  // 旧正则用 ⟪\/(think|tool|result)⟫ 通配，会被载荷里出现的 ⟪/result⟫ 之类截断。
+  const tagRe = /⟪think⟫([\s\S]*?)⟪\/think⟫|⟪tool:([^⟫]+)⟫([\s\S]*?)⟪\/tool⟫|⟪result⟫([\s\S]*?)⟪\/result⟫/g
   let last = 0
   let match: RegExpExecArray | null
 
@@ -47,14 +49,12 @@ export function parseContentParts(raw: string): ContentPart[] {
       const text = raw.slice(last, match.index).trim()
       if (text) parts.push({ kind: 'text', text })
     }
-    const tagName = match[1] ?? ''
-    const body = match[2] ?? ''
-    if (tagName === 'think') {
-      parts.push({ kind: 'think', text: body.trim() })
-    } else if (tagName.startsWith('tool:')) {
-      parts.push({ kind: 'tool', text: body.trim(), toolName: tagName.slice(5) })
+    if (match[1] !== undefined) {
+      parts.push({ kind: 'think', text: match[1].trim() })
+    } else if (match[2] !== undefined) {
+      parts.push({ kind: 'tool', text: (match[3] ?? '').trim(), toolName: match[2] })
     } else {
-      parts.push({ kind: 'result', text: body.trim() })
+      parts.push({ kind: 'result', text: (match[4] ?? '').trim() })
     }
     last = tagRe.lastIndex
   }
@@ -82,7 +82,7 @@ export function cwdShort(cwd: string): string {
 
 // ── Message classification ────────────────────────────────────────────────
 
-export type MessageKind = 'UserInput' | 'ToolResult' | 'SysInjected' | 'AssistantText' | 'ToolCall'
+export type MessageKind = 'UserInput' | 'ToolResult' | 'SysInjected' | 'AssistantText' | 'ToolCall' | 'Thinking'
 
 export interface ClassifiedMessage {
   kind: MessageKind
@@ -112,34 +112,42 @@ const SIGNIFICANT_TOOLS = new Set([
  * AssistantText → type=assistant, has at least one visible text block
  * ToolCall    → type=assistant, only tool/think blocks, no text
  */
-export function classifyMessage(msg: { type: string; content: string; toolResults?: unknown[] }): ClassifiedMessage {
+export function classifyMessage(msg: {
+  type: string
+  content: string
+  toolCalls?: unknown[]
+  toolResults?: unknown[]
+}): ClassifiedMessage {
   if (msg.type !== 'user' && msg.type !== 'assistant') {
     return { kind: 'SysInjected' }
   }
+
+  const parts = parseContentParts(msg.content)
+  const hasText = parts.some((p) => p.kind === 'text' && p.text.trim() !== '')
 
   if (msg.type === 'user') {
     for (const marker of SYS_INJECT_MARKERS) {
       if (msg.content.includes(marker)) return { kind: 'SysInjected' }
     }
-    const parts = parseContentParts(msg.content)
-    const hasText = parts.some((p) => p.kind === 'text' && p.text.trim() !== '')
-    const hasResult = parts.some((p) => p.kind === 'result')
-      || (Array.isArray(msg.toolResults) && msg.toolResults.length > 0)
+    // 只认结构化 toolResults：正文里的 ⟪result⟫ 标记可能是会话文本伪造的，
+    // 不能据此把一条真实用户消息判成工具结果而隐藏
+    const hasResult = Array.isArray(msg.toolResults) && msg.toolResults.length > 0
     if (hasResult && !hasText) return { kind: 'ToolResult' }
     return { kind: 'UserInput' }
   }
 
-  // assistant
-  const parts = parseContentParts(msg.content)
-  const hasText = parts.some((p) => p.kind === 'text' && p.text.trim() !== '')
+  // assistant：同理，工具名取自结构化 toolCalls，不从正文标记里推断
   if (hasText) return { kind: 'AssistantText' }
-  const toolParts = parts.filter((p) => p.kind === 'tool')
-  if (toolParts.length > 0) {
-    const toolNames = toolParts.map((p) => p.toolName ?? '').filter(Boolean)
+  const calls = Array.isArray(msg.toolCalls) ? msg.toolCalls : []
+  if (calls.length > 0) {
+    const toolNames = calls
+      .map((c) => (c as { name?: string }).name ?? '')
+      .filter((n) => n !== '')
     const hasSignificantTool = toolNames.some((n) => SIGNIFICANT_TOOLS.has(n))
     return { kind: 'ToolCall', toolNames, hasSignificantTool }
   }
-  // thinking-only or empty assistant message — treat as text
+  if (parts.some((p) => p.kind === 'think')) return { kind: 'Thinking' }
+  // 空 assistant 消息 —— 按文本处理
   return { kind: 'AssistantText' }
 }
 

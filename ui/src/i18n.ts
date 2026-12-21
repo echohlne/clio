@@ -207,6 +207,9 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     copied: '已复制 ✓',
     copy_btn: '复制',
     tool_call_placeholder: '（仅含推理/工具内容，切换至完整模式查看）',
+    export_thinking: '💭 推理',
+    export_tool_call: '🔧 工具调用',
+    export_tool_result: '📋 工具结果',
     // 空状态
     empty_hint: '从左侧选择会话以查看消息记录',
     empty_sub: 'Ctrl+K 打开命令面板快速跳转',
@@ -218,6 +221,8 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     searching: '搜索中…',
     no_match_msg: '无匹配消息',
     search_failed: '搜索失败',
+    search_truncated: '命中过多，仅显示前 500 条',
+    search_hit_hidden: '该命中在简洁模式下不显示（工具结果/推理），已定位到相邻消息',
     // 其他
     palette_hint: '点击色块切换，至少保留一种颜色',
     scroll_to_bottom: '回到底部',
@@ -426,6 +431,9 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     copied: 'Copied ✓',
     copy_btn: 'Copy',
     tool_call_placeholder: '(Tool/thinking only — switch to Full view)',
+    export_thinking: '💭 Thinking',
+    export_tool_call: '🔧 Tool call',
+    export_tool_result: '📋 Tool result',
     // empty state
     empty_hint: 'Select a session from the left',
     empty_sub: 'Ctrl+K to open command palette',
@@ -437,6 +445,8 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     searching: 'Searching…',
     no_match_msg: 'No matching messages',
     search_failed: 'Search failed',
+    search_truncated: 'Too many hits — showing the first 500',
+    search_hit_hidden: 'This hit is hidden in Clean view (tool result / thinking) — jumped to a nearby message',
     // misc
     palette_hint: 'Click to toggle, keep at least one color',
     scroll_to_bottom: 'Scroll to bottom',
