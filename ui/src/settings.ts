@@ -133,6 +133,11 @@ export function tagColor(tag: string): string {
   return `background:color-mix(in srgb,hsl(${String(hue)},75%,55%) 16%,transparent);color:hsl(${String(hue)},75%,62%);border:1px solid color-mix(in srgb,hsl(${String(hue)},65%,55%) 32%,transparent)`
 }
 
+/** 标签徽章内联样式（与列表里 .session-tag 的显示效果一致）*/
+function tagBadgeStyle(c: string): string {
+  return `background:${c}1f;color:${c};border:1px solid ${c}55`
+}
+
 /** 标签管理面板：列出已定义标签（改名 / 换色 / 删除），由 sp-palette 弹窗承载 */
 export function renderTagManager(onChanged: () => void): void {
   const container = document.getElementById('tag-manager-list')
@@ -163,15 +168,53 @@ export function renderTagManager(onChanged: () => void): void {
       if (idx !== -1) {
         reg[idx] = { name: reg[idx]!.name, color: colorInput.value }
         saveTagRegistry(reg)
+        badge.style.cssText = tagBadgeStyle(colorInput.value)
         onChanged()
       }
     })
 
-    const label = document.createElement('span')
-    label.className = 'tm-label'
-    label.textContent = tag.name
-    label.title = tag.name
-    label.style.color = tag.color
+    // 徽章形式呈现（与会话列表里的标签外观一致），单击进入行内重命名
+    const badge = document.createElement('span')
+    badge.className = 'tm-tag-badge'
+    badge.textContent = tag.name
+    badge.style.cssText = tagBadgeStyle(tag.color)
+    badge.title = t('tag_rename_hint')
+
+    const nameInput = document.createElement('input')
+    nameInput.type = 'text'
+    nameInput.className = 'tm-name-edit'
+    nameInput.value = tag.name
+    nameInput.autocomplete = 'off'
+    nameInput.spellcheck = false
+    nameInput.style.display = 'none'
+
+    function startRename(): void {
+      badge.style.display = 'none'
+      nameInput.style.display = ''
+      nameInput.focus()
+      nameInput.select()
+    }
+    function commitRename(): void {
+      nameInput.style.display = 'none'
+      badge.style.display = ''
+      const newName = nameInput.value.trim()
+      if (newName === '' || newName === tag.name) return
+      const reg = loadTagRegistry()
+      if (reg.some(x => x.name === newName)) return   // 重名：放弃修改
+      const idx = reg.findIndex(x => x.name === tag.name)
+      if (idx !== -1) {
+        reg[idx] = { name: newName, color: reg[idx]!.color }
+        saveTagRegistry(reg)
+        onChanged()
+        renderTagManager(onChanged)
+      }
+    }
+    badge.addEventListener('click', startRename)
+    nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commitRename() }
+      if (e.key === 'Escape') { nameInput.style.display = 'none'; badge.style.display = '' }
+    })
+    nameInput.addEventListener('blur', () => { commitRename() })
 
     const delBtn = document.createElement('button')
     delBtn.className = 'tm-del'
@@ -184,7 +227,7 @@ export function renderTagManager(onChanged: () => void): void {
       renderTagManager(onChanged)
     })
 
-    row.append(colorInput, label, delBtn)
+    row.append(colorInput, badge, nameInput, delBtn)
     container.appendChild(row)
   }
 }
@@ -567,6 +610,23 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
   const tmNameInput = document.getElementById('tm-new-name') as HTMLInputElement | null
   const tmColorInput = document.getElementById('tm-new-color') as HTMLInputElement | null
   const tmAddBtn = document.getElementById('tm-add-btn')
+  const tmPreviewBadge = document.getElementById('tm-preview-badge') as HTMLElement | null
+
+  // 实时预览徽章（输入名称/颜色时更新）
+  function updatePreviewBadge(): void {
+    if (tmPreviewBadge === null) return
+    const name = tmNameInput?.value.trim() ?? ''
+    if (name === '') {
+      tmPreviewBadge.style.display = 'none'
+      return
+    }
+    const color = tmColorInput?.value ?? TAG_DEFAULT_COLORS[0]!
+    tmPreviewBadge.textContent = name
+    tmPreviewBadge.style.cssText = tagBadgeStyle(color) + ';display:inline-block;margin-left:4px;pointer-events:none'
+  }
+  tmNameInput?.addEventListener('input', updatePreviewBadge)
+  tmColorInput?.addEventListener('input', updatePreviewBadge)
+
   const doAddTag = (): void => {
     const name = tmNameInput?.value.trim() ?? ''
     if (name === '') return
@@ -579,6 +639,7 @@ export function initSettingsPanel(cb: SettingsCallbacks): void {
     if (tmColorInput !== null) {
       tmColorInput.value = TAG_DEFAULT_COLORS[loadTagRegistry().length % TAG_DEFAULT_COLORS.length]!
     }
+    if (tmPreviewBadge !== null) tmPreviewBadge.style.display = 'none'
     renderTagManager(() => {
       if (_paletteChangedCallback !== null) _paletteChangedCallback()
     })

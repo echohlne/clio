@@ -754,12 +754,20 @@ function showTagDialog(initialTags: string[], onSave: (tags: string[]) => void):
     for (const def of registry) {
       const chip = document.createElement('button')
       chip.type = 'button'
-      chip.className = 'tag-chip-select' + (selected.has(def.name) ? ' selected' : '')
-      chip.textContent = def.name
+      const isSel = selected.has(def.name)
+      chip.className = 'tag-chip-select' + (isSel ? ' selected' : '')
       const c = def.color
-      chip.style.cssText = selected.has(def.name)
+      chip.style.cssText = isSel
         ? `background:${c}33;color:${c};border-color:${c}88`
         : `color:${c};border-color:${c}44`
+
+      // 勾选指示 + 名称
+      const checkSpan = document.createElement('span')
+      checkSpan.className = 'chip-check'
+      checkSpan.textContent = '✓'
+      chip.appendChild(checkSpan)
+      chip.appendChild(document.createTextNode(def.name))
+
       chip.addEventListener('click', () => {
         if (selected.has(def.name)) selected.delete(def.name)
         else selected.add(def.name)
@@ -774,11 +782,13 @@ function showTagDialog(initialTags: string[], onSave: (tags: string[]) => void):
     okBtn.removeEventListener('click', onOk)
     cancelBtn.removeEventListener('click', onCancel)
     overlay.removeEventListener('mousedown', onBackdrop)
+    document.removeEventListener('keydown', onEsc)
     if (save) onSave([...selected])
   }
   function onOk() { finish(true) }
   function onCancel() { finish(false) }
   function onBackdrop(e: MouseEvent) { if (e.target === overlay) finish(false) }
+  function onEsc(e: KeyboardEvent) { if (e.key === 'Escape') { e.preventDefault(); finish(false) } }
 
   renderChips()
   overlay.classList.add('visible')
@@ -786,6 +796,7 @@ function showTagDialog(initialTags: string[], onSave: (tags: string[]) => void):
   okBtn.addEventListener('click', onOk)
   cancelBtn.addEventListener('click', onCancel)
   overlay.addEventListener('mousedown', onBackdrop)
+  document.addEventListener('keydown', onEsc)
 }
 
 document.getElementById('ctx-archive')?.addEventListener('click', () => {
