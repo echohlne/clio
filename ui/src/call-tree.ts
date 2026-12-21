@@ -515,7 +515,7 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
   const filter: Filter = { query: '', errOnly: false, tool: 'all' }
   const expanded = new Set<number>()
   let sysExpanded = false
-  let statsOpen = true
+  let statsOpen = false
   let statsAll = false
   let seq = 0
   let appendToken = 0
@@ -610,10 +610,10 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     area.innerHTML = ''
     area.appendChild(buildToolbar())
     area.appendChild(buildOverview(sid, lastModified))
-    if (model.toolStats.length > 0) area.appendChild(buildStats())
-    if (model.sysMsgs.length > 0) area.appendChild(buildSysGroup())
     timelineEl = el('div', 'tl-timeline')
     area.appendChild(timelineEl)
+    if (model.sysMsgs.length > 0) area.appendChild(buildSysGroup())
+    if (model.toolStats.length > 0) area.appendChild(buildStats())
     refresh()
   }
 
@@ -699,39 +699,63 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     return bar
   }
 
-  // ── 概览（单行 KPI）+ Token 分布 ──
+  // ── 概览：自然语言摘要卡 + 紧凑数字行 + token 分布 ──
   function buildOverview(sid: string, lastModified: number): HTMLElement {
     const m = model
     const wrap = el('div', 'tl-overview')
     if (m === null) return wrap
 
-    const kpis = el('div', 'tl-kpis')
-    const kpi = (value: string, label: string, cls: string): HTMLElement => {
-      const c = el('div', `tl-kpi ${cls}`)
-      c.appendChild(el('span', 'tl-kpi-val', value))
-      c.appendChild(el('span', 'tl-kpi-lbl', label))
-      kpis.appendChild(c)
-      return c
-    }
-    kpi(String(m.turns.length), t('calltree_stat_turns'), 'accent')
-    kpi(String(m.totalTools), t('calltree_stat_tools'), '')
-    kpi(String(m.totalErrors), t('calltree_stat_errors'), m.totalErrors > 0 ? 'err' : 'dim')
-    kpi(fmtDur(m.totalDurMs) || '—', t('calltree_stat_duration'), '')
-    kpi(String(m.msgCount), t('calltree_stat_messages'), '')
-    const tokKpi = kpi('…', t('calltree_stat_tokens'), 'tok')
-    wrap.appendChild(kpis)
+    // ── 自然语言摘要行 ──
+    const summary = el('div', 'tl-summary')
+    const parts: string[] = []
+    if (m.turns.length > 0)   parts.push(`${String(m.turns.length)} 轮对话`)
+    if (m.totalTools > 0)     parts.push(`${String(m.totalTools)} 次工具调用`)
+    if (m.totalErrors > 0)    parts.push(`${String(m.totalErrors)} 次失败`)
+    if (m.totalDurMs > 0)     parts.push(`耗时 ${fmtDur(m.totalDurMs)}`)
+    summary.textContent = parts.join('，')
+    wrap.appendChild(summary)
 
+    // ── 紧凑数字行（KPI chips）──
+    const chips = el('div', 'tl-overview-chips')
+    const chip = (val: string, lbl: string, cls = ''): void => {
+      const c = el('span', `tl-ov-chip${cls ? ' ' + cls : ''}`)
+      c.appendChild(el('span', 'tl-ov-val', val))
+      c.appendChild(el('span', 'tl-ov-lbl', lbl))
+      chips.appendChild(c)
+    }
+    chip(String(m.turns.length), '轮次', 'accent')
+    chip(String(m.totalTools), '工具调用')
+    if (m.totalErrors > 0) chip(String(m.totalErrors), '失败', 'err')
+    chip(fmtDur(m.totalDurMs) || '—', '时长')
+    chip(String(m.msgCount), '消息')
+    const tokChip = el('span', 'tl-ov-chip tok')
+    tokChip.appendChild(el('span', 'tl-ov-val', '…'))
+    tokChip.appendChild(el('span', 'tl-ov-lbl', 'Token'))
+    chips.appendChild(tokChip)
+    wrap.appendChild(chips)
+
+    // ── Token 分布条（折叠，默认隐藏）──
     const tokBar = el('div', 'tl-tokbar')
+    tokBar.style.display = 'none'
     wrap.appendChild(tokBar)
 
     void loadUsage(sid, lastModified).then((u) => {
       if (u === null) {
-        tokKpi.querySelector('.tl-kpi-val')!.textContent = '—'
-        tokBar.remove()
+        tokChip.querySelector('.tl-ov-val')!.textContent = '—'
         return
       }
       const total = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheCreationTokens
-      tokKpi.querySelector('.tl-kpi-val')!.textContent = fmtTok(total)
+      const tokVal = tokChip.querySelector('.tl-ov-val')!
+      tokVal.textContent = fmtTok(total)
+      // 点击 token chip 展开/收起分布条
+      tokChip.style.cursor = 'pointer'
+      tokChip.title = '点击查看 Token 分布'
+      tokChip.addEventListener('click', () => {
+        const open = tokBar.style.display !== 'none'
+        tokBar.style.display = open ? 'none' : ''
+        tokChip.classList.toggle('active', !open)
+      })
+
       tokBar.innerHTML = ''
       const track = el('div', 'tl-tokbar-track')
       const segs: Array<[string, number, string]> = [
@@ -753,12 +777,12 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
         if (n <= 0) continue
         const item = el('span', 'tl-tokleg-item')
         item.appendChild(el('span', `tl-tokdot tl-tokdot-${cls}`))
-        item.appendChild(el('span', 'tl-toklbl', lbl))
+        item.appendChild(el('span', 'tl-toklbl', `${lbl} `))
         item.appendChild(el('span', 'tl-tokval', fmtTok(n)))
         leg.appendChild(item)
       }
       const sum = el('span', 'tl-tokleg-item tl-tokleg-total')
-      sum.appendChild(el('span', 'tl-toklbl', t('calltree_total')))
+      sum.appendChild(el('span', 'tl-toklbl', t('calltree_total') + ' '))
       sum.appendChild(el('span', 'tl-tokval', fmtTok(total)))
       leg.appendChild(sum)
       tokBar.appendChild(leg)
@@ -915,7 +939,7 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
         visible: true,
       }
     })
-    renderNodes(body, nodes, 0, [])
+    renderNodes(body, nodes, 0)
   }
 
   // ── 时间轴（按当前折叠/过滤状态重建）──
@@ -973,41 +997,18 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     fillHighlighted(prompt, turn.prompt || t('calltree_no_prompt'), filter.query.trim().toLowerCase())
     head.appendChild(prompt)
 
+    // 头部只留关键信号：出错才亮红徽章；时间放 title 悬浮查看
     const meta = el('span', 'tl-turn-meta')
-    if (turn.startTs > 0) meta.appendChild(el('span', 'tl-chip time', fmtTs(turn.startTs)))
-    if (turn.toolCount > 0) meta.appendChild(el('span', 'tl-chip', t('calltree_calls', { n: turn.toolCount })))
     if (turn.errCount > 0) meta.appendChild(el('span', 'tl-chip err', t('calltree_errors_n', { n: turn.errCount })))
-    if (turn.durMs > 0) meta.appendChild(el('span', 'tl-chip', fmtDur(turn.durMs)))
-    if (turn.inTok + turn.outTok > 0) {
-      meta.appendChild(el('span', 'tl-chip dim', `↑${fmtTok(turn.inTok)} ↓${fmtTok(turn.outTok)}`))
-    }
     head.appendChild(meta)
-    wrap.appendChild(head)
-
-    // 工具序列迷你条：一格一次调用，宽度随耗时，失败标红
-    if (turn.strip.length > 0) {
-      const strip = el('div', 'tl-strip')
-      strip.title = t('calltree_strip_title')
-      const items = turn.strip.slice(0, 160)
-      for (const s of items) {
-        const seg = el('span', `tl-strip-seg${s.err ? ' err' : ''}`)
-        const w = s.dur > 0 && model !== null && model.maxToolDurMs > 0
-          ? Math.sqrt(s.dur / model.maxToolDurMs)
-          : 0.15
-        seg.style.flexGrow = String(Math.max(0.08, w))
-        strip.appendChild(seg)
-      }
-      if (turn.strip.length > items.length) {
-        const rest = el('span', 'tl-strip-seg rest')
-        rest.style.flexGrow = '0.5'
-        strip.appendChild(rest)
-      }
-      wrap.appendChild(strip)
+    if (turn.startTs > 0) {
+      head.title = `${fmtDate(turn.startTs)} ${fmtTs(turn.startTs)}${turn.toolCount > 0 ? ` · ${String(turn.toolCount)} 次工具调用` : ''}${turn.durMs > 0 ? ` · ${fmtDur(turn.durMs)}` : ''}`
     }
+    wrap.appendChild(head)
 
     const body = el('div', 'tl-turn-body')
     if (open) {
-      renderNodes(body, turn.roots.filter((r) => r.visible), 0, [])
+      renderNodes(body, turn.roots.filter((r) => r.visible), 0)
     } else {
       body.style.display = 'none'
       body.appendChild(el('div', 'tl-collapsed-hint', t('calltree_turn_collapsed', { n: turn.nodeCount })))
@@ -1020,7 +1021,7 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
         expanded.add(turn.index)
         if (body.querySelector('.tl-collapsed-hint') !== null || body.childElementCount === 0) {
           body.innerHTML = ''
-          renderNodes(body, turn.roots.filter((r) => r.visible), 0, [])
+          renderNodes(body, turn.roots.filter((r) => r.visible), 0)
         }
         body.style.display = ''
       } else {
@@ -1038,46 +1039,21 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     return wrap
   }
 
-  // ── 行渲染（轨道列 + 内容列）──
-  function renderNodes(container: HTMLElement, nodes: TreeNode[], depth: number, ancCont: boolean[]): void {
+  // ── 行渲染（缩进树：按深度缩进，图标 + 颜色区分层级）──
+  function renderNodes(container: HTMLElement, nodes: TreeNode[], depth: number): void {
     const vis = nodes.filter((n) => n.visible)
-    vis.forEach((n, i) => {
-      const hasPrev = i > 0
-      const hasNext = i < vis.length - 1
+    for (const n of vis) {
+      container.appendChild(buildRow(n, depth))
       const kids = n.children.filter((c) => c.visible)
-      container.appendChild(buildRow(n, depth, hasPrev, hasNext, kids.length > 0, ancCont))
-      if (kids.length > 0) renderNodes(container, kids, depth + 1, [...ancCont, hasNext])
-    })
+      if (kids.length > 0) renderNodes(container, kids, depth + 1)
+    }
   }
 
-  function buildRow(
-    node: TreeNode, depth: number, hasPrev: boolean, hasNext: boolean, hasKids: boolean, ancCont: boolean[],
-  ): HTMLElement {
+  function buildRow(node: TreeNode, depth: number): HTMLElement {
     const row = el('div', `tl-row tl-row-${node.kind}${node.isError ? ' tl-err' : ''}${node.matchSelf && filterActive(filter) ? ' tl-hit' : ''}`)
-
-    const time = el('div', 'tl-time', depth === 0 ? fmtTs(node.ts) : '')
-    row.appendChild(time)
-
-    // 祖先列：直接父列画到本行拐角，更深层祖先仅在还有后续兄弟时贯穿
-    for (let i = 0; i < depth; i++) {
-      const col = el('div', 'tl-col')
-      const cont = ancCont[i] === true
-      if (i === depth - 1) col.dataset['v'] = cont ? 'full' : 'top'
-      else col.dataset['v'] = cont ? 'full' : 'none'
-      row.appendChild(col)
-    }
-
-    // 本节点列：拐角 + 上/下竖线
-    const own = el('div', 'tl-col')
-    const top = hasPrev
-    const bottom = hasNext || hasKids
-    own.dataset['v'] = top && bottom ? 'full' : top ? 'top' : bottom ? 'bot' : 'none'
-    if (depth > 0) own.dataset['elbow'] = '1'
-    own.appendChild(el('span', `tl-dot tl-dot-${node.isError ? 'err' : node.kind}`))
-    row.appendChild(own)
-
+    row.style.setProperty('--tl-depth', String(depth))
+    if (node.ts > 0) row.title = `${fmtDate(node.ts)} ${fmtTs(node.ts)}${node.durMs > 0 ? ` · ${fmtDur(node.durMs)}` : ''}`
     row.appendChild(buildContent(node))
-
     row.addEventListener('click', () => { host.jumpToMessage(node.uuid) })
     return row
   }
@@ -1112,23 +1088,12 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
 
     main.appendChild(el('span', 'tl-spacer'))
 
-    // 右侧指标
+    // 右侧：只保留状态徽章 + 耗时文字（去掉进度条）
     if (node.kind === 'tool') {
-      if (node.durMs > 0 && model !== null && model.maxToolDurMs > 0) {
-        const chip = el('span', 'tl-dur')
-        const bar = el('span', 'tl-dur-bar')
-        const fill = el('span', 'tl-dur-fill')
-        fill.style.width = `${String(Math.max(4, Math.round(Math.sqrt(node.durMs / model.maxToolDurMs) * 100)))}%`
-        bar.appendChild(fill)
-        chip.appendChild(bar)
-        chip.appendChild(el('span', 'tl-dur-val', fmtDur(node.durMs)))
-        main.appendChild(chip)
-      }
+      if (node.durMs > 0) main.appendChild(el('span', 'tl-dur-text', fmtDur(node.durMs)))
       if (node.isError) main.appendChild(el('span', 'tl-badge err', t('calltree_status_err')))
       else if (node.pending) main.appendChild(el('span', 'tl-badge warn', t('calltree_pending')))
-      else if (node.durMs > 0) main.appendChild(el('span', 'tl-badge ok', t('calltree_status_ok')))
     } else {
-      if (node.durMs > 0) main.appendChild(el('span', 'tl-meta', fmtDur(node.durMs)))
       if (node.tokens) {
         main.appendChild(el('span', 'tl-meta', `↑${fmtTok(node.tokens.in)} ↓${fmtTok(node.tokens.out)}`))
       }
@@ -1140,7 +1105,7 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     main.appendChild(jump)
     c.appendChild(main)
 
-    // 第二行：工具结果 / 可展开正文
+    // 第二行：工具结果摘要
     if (node.kind === 'tool' && node.resultText !== '') {
       const res = el('div', 'tl-res')
       res.appendChild(el('span', 'tl-res-arrow', '→'))
