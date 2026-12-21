@@ -841,34 +841,74 @@ function buildExportHtml(s: SessionSummaryDto, messages: MessageDto[]): string {
 <meta charset="UTF-8">
 <title>${escapeHtml(title)}</title>
 <style>
-body{font-family:"Segoe UI",sans-serif;background:#1a1a24;color:#e2e2f0;margin:0;padding:24px;line-height:1.65}
-h1{font-size:1.1rem;font-weight:600;color:#9296a6;margin-bottom:16px}
-.meta{font-size:.82rem;color:#7d8194;margin-bottom:24px}
-.msg{max-width:860px;margin:0 auto 16px;padding:10px 14px;border-radius:8px;border:1px solid #2e2e3c}
-.msg.user{background:rgba(99,102,241,.08);border-left:2px solid rgba(99,102,241,.5)}
-.msg.assistant{background:#21212e;border-left:2px solid rgba(68,147,248,.4)}
-.msg.system{background:transparent;color:#7d8194;font-size:.85rem;text-align:center;border:none}
-.hdr{display:flex;gap:8px;align-items:baseline;margin-bottom:6px}
-.role{font-size:.8rem;font-weight:700;color:#6366f1}
+body{font-family:"Segoe UI","Microsoft YaHei",sans-serif;background:#1a1a24;color:#e2e2f0;margin:0;padding:32px 16px;line-height:1.7}
+.headwrap{max-width:920px;margin:0 auto 20px}
+h1{font-size:1.25rem;font-weight:600;color:#c9cddd;margin-bottom:6px}
+.meta{font-size:.82rem;color:#7d8194;word-break:break-all}
+.msg{max-width:920px;margin:0 auto 18px;padding:12px 16px;border-radius:10px;border:1px solid #2e2e3c;overflow-wrap:break-word}
+.msg.user{background:rgba(99,102,241,.09);border-left:3px solid rgba(99,102,241,.55)}
+.msg.assistant{background:#21212e;border-left:3px solid rgba(68,147,248,.45)}
+.msg.system{background:transparent;color:#7d8194;font-size:.85rem;text-align:center;border:none;padding:4px}
+.hdr{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.role{font-size:.82rem;font-weight:700;color:#6366f1}
 .msg.user .role{color:#4493f8}
-.ts{font-size:.75rem;color:#9296a6;opacity:.7}
-pre.body{margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:.95rem}
-.md{margin:0;font-size:.95rem}
-.md pre{background:#16161f;border:1px solid #2e2e3c;border-radius:6px;padding:10px 12px;overflow:auto}
-.md code{font-family:Consolas,"Cascadia Mono",monospace;font-size:.88rem}
-.md table{border-collapse:collapse;margin:8px 0}
-.md th,.md td{border:1px solid #2e2e3c;padding:4px 8px}
-.blk{margin:8px 0;border:1px solid #2e2e3c;border-radius:6px;background:#1b1b26}
-.blk summary{cursor:pointer;padding:6px 10px;font-size:.8rem;color:#9296a6;user-select:none}
-.blk pre{margin:0;padding:8px 10px;white-space:pre-wrap;word-break:break-word;font-size:.82rem;color:#b9bcc9;border-top:1px solid #2e2e3c}
+.ts{font-size:.75rem;color:#9296a6;opacity:.75}
+.md{font-size:.95rem}
+.md p{margin:.5em 0}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{margin:1em 0 .4em;line-height:1.35;color:#e2e2f0}
+.md h1{font-size:1.3em;border-bottom:1px solid #2e2e3c;padding-bottom:.25em}
+.md h2{font-size:1.15em;border-bottom:1px solid #2e2e3c;padding-bottom:.2em}
+.md h3{font-size:1.05em}
+.md ul,.md ol{margin:.5em 0;padding-left:1.6em}
+.md li{margin:.25em 0}
+.md blockquote{margin:.7em 0;padding:.3em .9em;border-left:3px solid #6366f1;background:rgba(99,102,241,.07);border-radius:0 6px 6px 0;color:#c3c6d4}
+.md a{color:#8ab4ff;text-decoration:none;border-bottom:1px solid rgba(138,180,255,.4)}
+.md strong{color:#ffffff}
+.md code{font-family:Consolas,"Cascadia Mono",monospace;font-size:.88em;background:rgba(99,102,241,.14);color:#cba6f7;padding:.1em .4em;border-radius:4px}
+.md code.hljs{background:transparent;color:inherit;padding:0}
+.md table{border-collapse:collapse;margin:.8em 0;font-size:.9em;display:block;overflow-x:auto}
+.md th,.md td{border:1px solid #2e2e3c;padding:5px 10px;text-align:left}
+.md th{background:#262635;font-weight:600;white-space:nowrap}
+.md hr{border:none;border-top:1px solid #2e2e3c;margin:1.2em 0}
+.md img{max-width:100%;border-radius:6px}
+.md kbd{font-family:Consolas,monospace;font-size:.85em;padding:.1em .5em;border:1px solid #424258;border-bottom-width:2px;border-radius:4px;background:#272734}
+/* 渲染层 fence 输出的代码块结构（div 而非 pre）*/
+.code-block{margin:.8em 0;background:#16161f;border:1px solid #2e2e3c;border-left:2px solid #6366f1;border-radius:8px;overflow:hidden}
+.code-lang{font-size:.7rem;color:#9296a6;padding:6px 12px 0;font-family:Consolas,monospace}
+.code-body{padding:10px 14px;font-family:Consolas,"Cascadia Mono",monospace;font-size:.85rem;line-height:1.6;overflow-x:auto;white-space:pre;color:#adbac7}
+.code-copy{display:none}
+/* hljs token 色（GitHub Dark，与内置主题一致）*/
+.hljs-keyword,.hljs-selector-tag,.hljs-built_in{color:#f47067}
+.hljs-string,.hljs-attr,.hljs-template-string{color:#96d0ff}
+.hljs-number,.hljs-literal{color:#6bc46d}
+.hljs-comment,.hljs-quote{color:#545d68;font-style:italic}
+.hljs-variable,.hljs-name{color:#cae8ff}
+.hljs-title,.hljs-title.function_,.hljs-title.class_{color:#dcbdfb}
+.hljs-type,.hljs-class{color:#f69d50}
+.hljs-params{color:#adbac7}
+.hljs-operator,.hljs-punctuation{color:#f47067}
+.hljs-property{color:#96d0ff}
+.hljs-tag{color:#8ddb8c}
+.hljs-regexp{color:#96d0ff}
+.hljs-symbol,.hljs-bullet{color:#f69d50}
+.hljs-section{color:#cae8ff;font-weight:600}
+.hljs-attribute{color:#96d0ff}
+.hljs-emphasis{font-style:italic}
+.hljs-strong{font-weight:700}
+.blk{margin:8px 0;border:1px solid #2e2e3c;border-radius:8px;background:#1b1b26}
+.blk summary{cursor:pointer;padding:7px 12px;font-size:.8rem;color:#9296a6;user-select:none}
+.blk summary:hover{color:#c3c6d4}
+.blk pre{margin:0;padding:10px 12px;white-space:pre-wrap;word-break:break-word;font-size:.8rem;line-height:1.55;color:#b9bcc9;border-top:1px solid #2e2e3c;font-family:Consolas,"Cascadia Mono",monospace;max-height:420px;overflow-y:auto}
 .blk-think summary{color:#cba6f7}
 .blk-tool summary{color:#89b4fa}
 .blk-result summary{color:#a6e3a1}
 </style>
 </head>
 <body>
+<div class="headwrap">
 <h1>${escapeHtml(title)}</h1>
 <div class="meta">${escapeHtml(s.cwd)} · 导出于 ${new Date().toLocaleString('zh-CN')}</div>
+</div>
 ${rows}
 </body>
 </html>`
