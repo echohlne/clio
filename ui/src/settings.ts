@@ -105,6 +105,7 @@ let _tagRegistryCache: TagDef[] | null = null
 
 export function loadTagRegistry(): TagDef[] {
   if (_tagRegistryCache !== null) return _tagRegistryCache
+  // 同步回退：从 localStorage 读（dev 模式 / invoke 尚未完成时用）
   try {
     const raw = localStorage.getItem(TAG_REGISTRY_KEY)
     if (raw === null) { _tagRegistryCache = []; return [] }
@@ -119,8 +120,26 @@ export function loadTagRegistry(): TagDef[] {
 }
 
 export function saveTagRegistry(tags: TagDef[]): void {
-  _tagRegistryCache = null   // 失效缓存
+  _tagRegistryCache = tags
+  // 双写：localStorage 保证同步读取；invoke 持久化到 Rust 文件（跨 origin 共享）
   localStorage.setItem(TAG_REGISTRY_KEY, JSON.stringify(tags))
+  void invoke('set_tag_registry', { tags })
+}
+
+/** 从 Rust 侧加载注册表（解决 dev/release 不同 origin 导致 localStorage 隔离的问题）*/
+export async function syncTagRegistryFromRust(): Promise<void> {
+  try {
+    const tags = await invoke<TagDef[]>('get_tag_registry')
+    if (!Array.isArray(tags) || tags.length === 0) return
+    // Rust 文件里有数据才覆盖（首次启动 release 时把 localStorage 的旧数据迁移过来）
+    const local = loadTagRegistry()
+    if (local.length > 0 && tags.length === 0) return
+    _tagRegistryCache = tags.filter((t): t is TagDef =>
+      typeof t.name === 'string' && t.name !== '' &&
+      typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color))
+    // 同步写回 localStorage，让本 session 的同步读取也能命中
+    localStorage.setItem(TAG_REGISTRY_KEY, JSON.stringify(_tagRegistryCache))
+  } catch { /* 静默：dev 模式或 Rust 命令注册前均可能失败 */ }
 }
 
 /** 标签取样式：优先注册表里该标签的显式颜色；未注册的旧标签回退 hash 配色 */

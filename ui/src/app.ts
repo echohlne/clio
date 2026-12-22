@@ -13,6 +13,7 @@ import {
 import {
   appSettings, tagColor, applyFonts, applyTheme, applyFontSize,
   initSettingsPanel, matchHotkey, closeAllPopovers, loadTagRegistry,
+  syncTagRegistryFromRust,
 } from './settings.ts'
 import {
   VIRTUAL_CHUNK, appendMsg, fmtBytes, setViewMode,
@@ -1130,6 +1131,12 @@ window.addEventListener('DOMContentLoaded', () => {
       statusConn.textContent = t('connected')
       statusConn.className = ''
     }
+  })
+  // 标签注册表：从 Rust 侧文件加载（dev/release origin 不同导致 localStorage 隔离），
+  // 到位后重置列表签名并重渲染，让标签颜色按注册表展示
+  void syncTagRegistryFromRust().then(() => {
+    lastListSig = ''
+    if (!searchActive && lastSessions.length > 0) renderSessions(lastSessions)
   })
   void loadSessions()
 

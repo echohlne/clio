@@ -52,6 +52,8 @@ pub fn run() {
             commands::open_in_terminal,
             commands::claude_get_path,
             commands::claude_set_path,
+            commands::get_tag_registry,
+            commands::set_tag_registry,
         ])
         .setup(|app| {
             // ── 系统托盘 ──────────────────────────────────────────────────────

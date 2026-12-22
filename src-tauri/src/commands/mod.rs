@@ -344,6 +344,37 @@ pub async fn fork_session(
     Ok(serde_json::json!({ "sessionId": new_id }))
 }
 
+// ── 标签注册表（持久化到文件，不依赖 WebView localStorage origin）────────────
+
+fn tag_registry_path(storage: &Arc<dyn Storage>) -> std::path::PathBuf {
+    storage.home_dir().join(".claude").join("projects").join("clio-tag-registry.json")
+}
+
+#[tauri::command]
+pub async fn get_tag_registry(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let path = tag_registry_path(&state.storage);
+    if !state.storage.exists(&path).await {
+        return Ok(serde_json::json!([]));
+    }
+    let bytes = state.storage.read_file(&path).await.map_err(|e| e.to_string())?;
+    let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(serde_json::json!([]));
+    Ok(val)
+}
+
+#[tauri::command]
+pub async fn set_tag_registry(
+    state: State<'_, AppState>,
+    tags: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let path = tag_registry_path(&state.storage);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let bytes = serde_json::to_vec_pretty(&tags).map_err(|e| e.to_string())?;
+    state.storage.write_file(&path, &bytes).await.map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
 // ── Claude Code 可执行文件探测 ────────────────────────────────────────────────
 
 /// 用户手动指定路径的持久化文件（app_data_dir/claude_path.txt）
