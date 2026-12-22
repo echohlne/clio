@@ -203,6 +203,41 @@ fn sanitize_tool_name(name: &str) -> String {
     escape_markers(&name.replace(MARKER_CLOSE, "⟩"))
 }
 
+/// 剥掉 Claude Code「中途插话」的包装文本，只留用户真实输入。
+/// 用户在模型执行中途发的消息，Claude Code 写入 JSONL 时会带上英文包装：
+///   The user sent a new message while you were working:
+///   <真实输入>
+///
+///   This is how Claude Code surfaces messages …
+/// 只有正文以 header 开头才剥（避免误杀引用这段格式的普通提问）；
+/// footer 之后若还有用户自己的补充文字，一并保留。
+fn strip_interrupt_wrapper(s: &str) -> String {
+    const HEADER: &str = "The user sent a new message while you were working:\n";
+    const FOOTER_TAG: &str = "\n\nThis is how Claude Code surfaces messages";
+    let Some(rest) = s.strip_prefix(HEADER) else {
+        return s.to_string();
+    };
+    // 真实输入到 footer 为止；footer 段落整体丢弃（到下一个空行边界）
+    match rest.find(FOOTER_TAG) {
+        Some(i) => {
+            let user_part = &rest[..i];
+            // footer 之后可能还有用户在包装格式外的补充，取 footer 段落结束（空行）之后的内容
+            let after_footer = &rest[i + FOOTER_TAG.len()..];
+            let tail = match after_footer.find("\n\n") {
+                Some(j) => after_footer[j + 2..].trim(),
+                None => "",
+            };
+            if tail.is_empty() {
+                user_part.trim_end().to_string()
+            } else {
+                format!("{}\n\n{}", user_part.trim_end(), tail)
+            }
+        }
+        // 有 header 但没找到 footer：只去掉 header 行，其余原样保留
+        None => rest.to_string(),
+    }
+}
+
 /// content 数组 → 渲染层字符串 + 工具调用/结果结构（调用树用）。
 /// text 块直接拼接；tool_use 编码为 ⟪tool:Name⟫{json}⟪/tool⟫，
 /// tool_result 编码为 ⟪result⟫{json}⟪/result⟫。
@@ -213,7 +248,7 @@ fn extract_content_and_tools(
     let mut tool_calls = Vec::new();
     let mut tool_results = Vec::new();
     match content {
-        serde_json::Value::String(s) => (escape_markers(s), tool_calls, tool_results),
+        serde_json::Value::String(s) => (escape_markers(&strip_interrupt_wrapper(s)), tool_calls, tool_results),
         serde_json::Value::Array(arr) => {
             let mut out = String::new();
             for item in arr {
@@ -221,7 +256,7 @@ fn extract_content_and_tools(
                 match block_type {
                     "text" => {
                         if let Some(t) = item.get("text").and_then(|t| t.as_str()) {
-                            out.push_str(&escape_markers(t));
+                            out.push_str(&escape_markers(&strip_interrupt_wrapper(t)));
                         }
                     }
                     "tool_use" | "tool_result" => {
@@ -304,7 +339,7 @@ fn extract_content_and_tools(
 /// 纯文本（first_prompt 预览用，不含工具块编码）
 fn extract_text(content: &serde_json::Value) -> String {
     match content {
-        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::String(s) => strip_interrupt_wrapper(s),
         serde_json::Value::Array(arr) => arr
             .iter()
             .filter_map(|item| {
@@ -1644,6 +1679,24 @@ mod tests {
             "a⟪b 文本⟪/tool⟫c"
         );
         assert_eq!(scan_content("a⟪tool:Bash⟫x", false), "a⟪tool:Bash⟫x");
+    }
+
+    /// 中途插话包装：剥掉英文 header/footer，只留用户真实输入
+    #[test]
+    fn interrupt_wrapper_is_stripped() {
+        let wrapped = "The user sent a new message while you were working:\n为什么会遗漏呢，是因为读错分支了吗\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.";
+        assert_eq!(
+            strip_interrupt_wrapper(wrapped),
+            "为什么会遗漏呢，是因为读错分支了吗"
+        );
+    }
+
+    /// 普通消息（含引用这段英文的用户提问）必须原样保留
+    #[test]
+    fn interrupt_wrapper_keeps_normal_messages() {
+        let normal = "有一个会话展示了 用户输入： The user sent a new message while you were working:\n为什么呢";
+        assert_eq!(strip_interrupt_wrapper(normal), normal);
+        assert_eq!(strip_interrupt_wrapper("普通消息"), "普通消息");
     }
 
     /// fork 的 sessionId 重写：容忍空白写法、保留非法 UTF-8 字节
