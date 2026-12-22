@@ -25,6 +25,10 @@ pub fn run() {
         Arc::new(ClaudeAdapter::new(Arc::clone(&storage)));
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            // 第二个实例启动时：把已有窗口拉到前台，新实例自动退出
+            show_window(app);
+        }))
         .manage(AppState { store, storage })
         .invoke_handler(tauri::generate_handler![
             commands::hello,
