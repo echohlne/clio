@@ -97,6 +97,9 @@ const SYS_INJECT_MARKERS = [
   '<system-reminder>',
   '--- USER MESSAGE BEGIN ---',
   '<task-notification>',
+  '<local-command-caveat>',
+  '<local-command-stdout>',
+  '<command-name>',
 ] as const
 
 const SIGNIFICANT_TOOLS = new Set([

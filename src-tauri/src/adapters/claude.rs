@@ -238,6 +238,17 @@ fn strip_interrupt_wrapper(s: &str) -> String {
     }
 }
 
+/// 识别系统注入的「工具被打断」通知（list:text 单块）。
+/// Claude Code 在工具调用被用户取消时，content 是一个单 text 块，
+/// 文本形如 "[Requête interrompue …]" / "[Request interrupted …]"，
+/// 应当视为系统注入而非用户输入。
+fn is_interrupt_notice(s: &str) -> bool {
+    let s = s.trim();
+    // 以 "[" 开头、以 "]" 结尾（单行通知格式）
+    s.starts_with('[') && s.ends_with(']')
+        && (s.contains("interrompu") || s.contains("interrupted") || s.contains("interrupt"))
+}
+
 /// content 数组 → 渲染层字符串 + 工具调用/结果结构（调用树用）。
 /// text 块直接拼接；tool_use 编码为 ⟪tool:Name⟫{json}⟪/tool⟫，
 /// tool_result 编码为 ⟪result⟫{json}⟪/result⟫。
@@ -256,7 +267,11 @@ fn extract_content_and_tools(
                 match block_type {
                     "text" => {
                         if let Some(t) = item.get("text").and_then(|t| t.as_str()) {
-                            out.push_str(&escape_markers(&strip_interrupt_wrapper(t)));
+                            let clean = strip_interrupt_wrapper(t);
+                            // 系统生成的「工具被打断」通知（list:text 单块）当作空内容处理
+                            if !is_interrupt_notice(&clean) {
+                                out.push_str(&escape_markers(&clean));
+                            }
                         }
                     }
                     "tool_use" | "tool_result" => {
