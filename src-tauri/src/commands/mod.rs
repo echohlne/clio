@@ -375,6 +375,16 @@ pub async fn set_tag_registry(
     Ok(serde_json::json!({ "ok": true }))
 }
 
+#[tauri::command]
+pub async fn pin_session(
+    state: State<'_, AppState>,
+    session_id: String,
+    pinned: bool,
+) -> Result<serde_json::Value, String> {
+    write_sidecar_field(&state, &session_id, "pinned", serde_json::json!(pinned)).await?;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
 // ── Claude Code 可执行文件探测 ────────────────────────────────────────────────
 
 /// 用户手动指定路径的持久化文件（app_data_dir/claude_path.txt）

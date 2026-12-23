@@ -2,7 +2,7 @@
 // 通过 @tauri-apps/api/core invoke 与 Rust 后端通信
 
 import {
-  relativeTime, escapeHtml, cwdShort, sessionDisplayTitle,
+  relativeTime, escapeHtml, cwdShort, sessionDisplayTitle, classifyMessage,
 } from './pure.ts'
 import {
   getViewState, setActiveSessionId,
@@ -32,15 +32,13 @@ interface SessionSummaryDto {
   firstPrompt: string | null
   customTitle: string | null
   tags: string[]
-  /** 顶层一般没有；真实数据放在 extra.gitBranch（见 sessionBranch()）*/
   gitBranch?: string | null
-  /** 工具特有字段（Rust: Session.extra），如 gitBranch */
   extra?: Record<string, unknown>
   lastModified: number
   createdAt: number
   archived: boolean
+  pinned?: boolean
   fileSize: number
-  /** 会话是否由人工在终端输入发起（false = SDK/子代理/探针会话） */
   isHumanInitiated: boolean
 }
 
@@ -61,20 +59,16 @@ interface MessagePageDto {
 
 let selectedId: string | null = null
 let ctxTarget: SessionSummaryDto | null = null
-/** 仅显示用户发起的会话（隐藏工具/子代理/API 创建的会话）*/
 let filterUserOnly = appSettings.filterUserOnly
 let searchQuery = ''
-/** 视图模式：clean = 用户输入 + 模型回复；full = 含 thinking/工具调用/结果 (persisted in settings) */
-// viewMode read via appSettings.viewMode — local var removed (unused)
-/** 上次渲染的会话列表（供相对时间自动刷新用）*/
 let lastSessions: SessionSummaryDto[] = []
-/** 全文搜索进行中：此时列表归 searchFullText 管，轮询不得重绘（否则结果 3 秒内被覆盖） */
 let searchActive = false
-/** 上次渲染列表的数据签名：数据没变就不重绘，避免每 3 秒重建整张列表打断交互 */
 let lastListSig = ''
-/** 从搜索结果点进来时，切换会话后要定位到的消息（必须带会话 id：
- *  两次点击互相覆盖、或 origSelectSession 提前返回时，不能把 uuid 跳到别的会话上） */
 let pendingJump: { sessionId: string; uuid: string } | null = null
+/** 标签过滤：点击标签名后激活，空集 = 不过滤 */
+let filterTags: Set<string> = new Set()
+/** 标签过滤模式：AND = 会话必须含所有选中标签；OR = 含任意一个即可 */
+let filterTagMode: 'AND' | 'OR' = 'OR'
 
 /** 全文搜索片段（带命中消息 uuid，可点击跳转） */
 interface SearchSnippet { snippet: string; messageId: string }
@@ -244,7 +238,11 @@ function sessionBranch(s: SessionSummaryDto): string | null {
 function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, SearchSnippet>): HTMLLIElement {
   const li = document.createElement('li')
   const isActive = (Date.now() - s.lastModified) < 60_000
-  li.className = 'session-item' + (s.archived ? ' archived' : '') + (s.sessionId === selectedId ? ' selected' : '') + (isActive ? ' active' : '')
+  li.className = 'session-item'
+    + (s.archived ? ' archived' : '')
+    + (s.pinned ? ' pinned' : '')
+    + (s.sessionId === selectedId ? ' selected' : '')
+    + (isActive ? ' active' : '')
   li.dataset['sid'] = s.sessionId
   const cwd = cwdShort(s.cwd)
   const startDate = new Date(s.createdAt)
@@ -267,9 +265,10 @@ function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, SearchS
   const snippetHtml = hit !== undefined
     ? `<div class="session-snippet">${escapeHtml(hit.snippet.slice(0, 160))}</div>`
     : ''
+  const pinBadge = s.pinned ? '<span class="session-pin-badge" title="已置顶">📌</span>' : ''
   li.innerHTML = `
     <div class="session-title-row">
-      ${activeDot}<span class="session-title">${escapeHtml(sessionTitle(s))}</span>
+      ${activeDot}${pinBadge}<span class="session-title">${escapeHtml(sessionTitle(s))}</span>
       <span class="session-time session-modified">${relativeTime(s.lastModified)}</span>
     </div>
     <div class="session-sub">
@@ -280,7 +279,7 @@ function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, SearchS
     <div class="session-meta">
       ${branchHtml}
       ${originBadge}
-      ${(s.tags ?? []).map((t) => `<span class="session-tag" style="${tagColor(t)}">${escapeHtml(t)}</span>`).join('')}
+      ${(s.tags ?? []).map((t) => `<span class="session-tag" style="${tagColor(t)}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
     </div>
   `
   li.addEventListener('click', () => {
@@ -291,23 +290,52 @@ function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, SearchS
   return li
 }
 
+/** 标签过滤是否命中当前会话 */
+function tagFilterMatch(s: SessionSummaryDto): boolean {
+  if (filterTags.size === 0) return true
+  const tags = s.tags ?? []
+  if (filterTagMode === 'AND') {
+    for (const ft of filterTags) if (!tags.includes(ft)) return false
+    return true
+  }
+  return tags.some((t) => filterTags.has(t))
+}
+
 /** 列表数据签名：没变就不重绘（否则每 3 秒重建整张列表，打断 hover / 滚动 / 选中） */
 function listSignature(list: SessionSummaryDto[]): string {
-  const head = `${selectedId ?? ''}|${appSettings.filterArchived ? '1' : '0'}`
+  const head = `${selectedId ?? ''}|${appSettings.filterArchived ? '1' : '0'}|${[...filterTags].join(',')}|${filterTagMode}`
   return head + '|' + list.map((s) => [
-    s.sessionId, s.lastModified, s.archived ? 1 : 0, s.customTitle ?? '',
+    s.sessionId, s.lastModified, s.archived ? 1 : 0, s.pinned ? 1 : 0, s.customTitle ?? '',
     (s.tags ?? []).join(','), s.isHumanInitiated ? 1 : 0, s.fileSize,
   ].join(':')).join('|')
 }
 
 function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, SearchSnippet>): void {
+  // 标签过滤先于分组应用
+  const filtered = filterTags.size > 0 ? list.filter(tagFilterMatch) : list
   sessionList.innerHTML = ''
-  if (list.length === 0) {
+  if (filtered.length === 0) {
     sessionList.innerHTML = `<li class="session-empty">${t('no_sessions')}</li>`
     return
   }
+
+  // 置顶分组独立放顶部
+  const pinned = filtered.filter((s) => s.pinned)
+  const rest = filtered.filter((s) => !s.pinned)
+
+  if (pinned.length > 0) {
+    const head = document.createElement('li')
+    head.className = 'session-group'
+    head.textContent = t('session_group_pinned')
+    sessionList.appendChild(head)
+    for (const s of pinned) {
+      try { sessionList.appendChild(buildSessionItem(s, snippetMap)) }
+      catch (err) { console.warn('[clio] skip', s.sessionId, err) }
+    }
+  }
+
   let lastGroup = ''
-  for (const s of list) {
+  for (const s of rest) {
     const group = sessionGroupKey(s.lastModified)
     if (group !== lastGroup) {
       lastGroup = group
@@ -316,12 +344,8 @@ function renderSessions(list: SessionSummaryDto[], snippetMap?: Map<string, Sear
       head.textContent = t(group)
       sessionList.appendChild(head)
     }
-    // 单条会话渲染失败不能拖垮整个列表（否则会显示成「加载失败」）
-    try {
-      sessionList.appendChild(buildSessionItem(s, snippetMap))
-    } catch (err) {
-      console.warn('[clio] 跳过无法渲染的会话', s.sessionId, err)
-    }
+    try { sessionList.appendChild(buildSessionItem(s, snippetMap)) }
+    catch (err) { console.warn('[clio] skip', s.sessionId, err) }
   }
 }
 
@@ -349,6 +373,7 @@ async function loadSessions(): Promise<void> {
     statusCountEl.textContent = `共 ${String(total)} 条`
     statusConn.textContent = t('connected')
     statusConn.className = ''
+    renderStatsPanel(list)
 
     // 无条件尝试拉新消息：lastModified 信号不可靠（SDK 读文件时间戳滞后），
     // reloadCurrentSession 本身很轻（一次 IPC，无新消息立即返回空页），每3秒直接查最稳。
@@ -379,6 +404,70 @@ setInterval(() => {
   if (document.activeElement === searchInput) return
   if (lastSessions.length > 0) renderSessions(lastSessions)
 }, 30_000)
+
+// ── 会话统计面板：今天 / 本周汇总 + 活跃时段热力图 ──────────────────────────
+
+function renderStatsPanel(list: SessionSummaryDto[]): void {
+  const wrap = document.getElementById('stats-panel')
+  if (wrap === null) return
+  wrap.innerHTML = ''
+  if (list.length === 0) { wrap.style.display = 'none'; return }
+  wrap.style.display = ''
+
+  const now = new Date()
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startWeek = startToday - 6 * 86_400_000
+  const today = list.filter((s) => s.lastModified >= startToday)
+  const week = list.filter((s) => s.lastModified >= startWeek)
+  const weekActive = week.filter((s) => !s.archived).length
+
+  // 活跃时段热力图：按 0-23 小时统计本周会话数
+  const hourBuckets = new Array<number>(24).fill(0)
+  for (const s of week) {
+    const d = new Date(s.lastModified)
+    hourBuckets[d.getHours()] = (hourBuckets[d.getHours()] ?? 0) + 1
+  }
+  const maxHour = Math.max(1, ...hourBuckets)
+  // 最活跃时段（取计数最高的首个小时）
+  let peakHour = -1; let peakVal = 0
+  hourBuckets.forEach((v, h) => { if (v > peakVal) { peakVal = v; peakHour = h } })
+
+  const row = document.createElement('div')
+  row.className = 'stats-row'
+  const cell = (val: string, lbl: string, cls = ''): HTMLElement => {
+    const c = document.createElement('span')
+    c.className = `stats-cell${cls ? ' ' + cls : ''}`
+    const v = document.createElement('span')
+    v.className = 'stats-val'
+    v.textContent = val
+    const l = document.createElement('span')
+    l.className = 'stats-lbl'
+    l.textContent = lbl
+    c.append(v, l)
+    return c
+  }
+  row.append(
+    cell(String(today.length), '今天'),
+    cell(String(weekActive), '本周活跃'),
+    peakHour >= 0 ? cell(`${String(peakHour)}:00`, '最活跃') : cell('—', '最活跃'),
+  )
+  wrap.appendChild(row)
+
+  // 热力图（24 格，颜色深浅表示会话数）
+  const heat = document.createElement('div')
+  heat.className = 'stats-heatmap'
+  heat.title = '本周会话按小时分布'
+  for (let h = 0; h < 24; h++) {
+    const seg = document.createElement('span')
+    const v = hourBuckets[h] ?? 0
+    seg.className = `stats-heat-seg${v > 0 ? ' has' : ''}`
+    const alpha = v > 0 ? Math.max(0.25, Math.round(v / maxHour * 100) / 100) : 0
+    seg.style.background = v > 0 ? `color-mix(in srgb, var(--accent) ${String(Math.round(alpha * 100))}%, transparent)` : 'transparent'
+    seg.title = `${String(h)}:00 · ${String(v)} 个会话`
+    heat.appendChild(seg)
+  }
+  wrap.appendChild(heat)
+}
 
 /** 在不清空消息区的情况下追加新消息（用于自动刷新） */
 async function reloadCurrentSession(_s: SessionSummaryDto): Promise<void> {
@@ -524,13 +613,44 @@ let selectSession = async (s: SessionSummaryDto): Promise<void> => {
     }
   }
   requestStick()
+  renderTurnMinimap(currentMessages)
   setTimeout(() => { suppressStickUpdate = false }, 200)
 }
 
+// ── 轮次小地图 + 跳到第 N 轮 ─────────────────────────────────────────────────
 
-/** 从 fileSize 估算初始加载 offset — 已废弃：selectSession 现用 getLastMessages 尾部分页。
- */
-// (removed: estimateLastPageCursor — superseded by get_last_messages tail paging)
+/** 从已加载消息里计算轮次（每条用户输入开启一轮）及其锚点消息 uuid */
+function computeTurns(msgs: MessageDto[]): Array<{ index: number; uuid: string; prompt: string }> {
+  const turns: Array<{ index: number; uuid: string; prompt: string }> = []
+  let n = 0
+  for (const m of msgs) {
+    if (m.type !== 'user') continue
+    // 跳过系统注入 / 纯工具结果（分类为可见用户输入才算一轮）
+    const cls = classifyMessage(m)
+    if (cls.kind !== 'UserInput') continue
+    n++
+    turns.push({ index: n, uuid: m.uuid, prompt: (typeof m.content === 'string' ? m.content : '').slice(0, 60) })
+  }
+  return turns
+}
+
+/** 渲染右侧轮次小地图：一格一轮，点击跳到对应消息 */
+function renderTurnMinimap(msgs: MessageDto[]): void {
+  const bar = document.getElementById('turn-minimap')
+  if (bar === null) return
+  bar.innerHTML = ''
+  const turns = computeTurns(msgs)
+  if (turns.length < 2) { bar.style.display = 'none'; return }
+  bar.style.display = ''
+  for (const turn of turns) {
+    const seg = document.createElement('button')
+    seg.type = 'button'
+    seg.className = 'turn-mm-seg'
+    seg.title = `第 ${String(turn.index)} 轮：${turn.prompt}`
+    seg.addEventListener('click', () => { void jumpToMessage(turn.uuid) })
+    bar.appendChild(seg)
+  }
+}
 
 /** 从 cursor 解码 offset（供计算"加载更早"用） */
 function decodeCursorOffset(cursor: string | null): number {
@@ -615,10 +735,13 @@ function reRenderMessages(): void {
 
 function showCtxMenu(e: MouseEvent, s: SessionSummaryDto): void {
   ctxTarget = s
-  // 归档菜单项按当前状态动态更新
   const archiveItem = document.getElementById('ctx-archive')
   if (archiveItem !== null) {
     archiveItem.textContent = s.archived ? t('ctx_unarchive') : t('ctx_archive')
+  }
+  const pinItem = document.getElementById('ctx-pin')
+  if (pinItem !== null) {
+    pinItem.textContent = s.pinned ? t('ctx_unpin') : t('ctx_pin')
   }
   ctxMenu.style.display = 'block'
   ctxMenu.style.left = `${String(e.clientX)}px`
@@ -810,6 +933,16 @@ document.getElementById('ctx-archive')?.addEventListener('click', () => {
   hideCtxMenu()
 })
 
+document.getElementById('ctx-pin')?.addEventListener('click', () => {
+  const target = ctxTarget
+  hideCtxMenu()
+  if (!target) return
+  const shouldPin = !target.pinned
+  void invoke('pin_session', { sessionId: target.sessionId, pinned: shouldPin }).then(() => {
+    void loadSessions()
+  })
+})
+
 // ── 导出为 HTML ────────────────────────────────────────────────────────────
 
 function buildExportHtml(s: SessionSummaryDto, messages: MessageDto[]): string {
@@ -952,6 +1085,82 @@ document.getElementById('ctx-export-jsonl')?.addEventListener('click', async () 
 })
 
 // ── 含归档开关（已迁移至设置面板「会话 · 显示归档」，配置持久化）────────────
+
+// ── 标签过滤（点击标签名切换过滤状态）────────────────────────────────────────
+
+/** 标签过滤 bar：显示当前激活的标签 chip + AND/OR 切换 + 清除按钮 */
+function renderTagFilterBar(): void {
+  let bar = document.getElementById('tag-filter-bar')
+  if (filterTags.size === 0) {
+    if (bar !== null) bar.style.display = 'none'
+    return
+  }
+  if (bar === null) {
+    bar = document.createElement('div')
+    bar.id = 'tag-filter-bar'
+    // 插入到搜索框下方
+    const search = document.getElementById('sidebar-search')
+    if (search?.parentNode) search.parentNode.insertBefore(bar, search.nextSibling)
+  }
+  bar.style.display = ''
+  bar.innerHTML = ''
+
+  const modeBtn = document.createElement('button')
+  modeBtn.className = 'tag-filter-mode'
+  modeBtn.textContent = filterTagMode
+  modeBtn.title = filterTagMode === 'OR' ? '点击切换为 AND（同时含所有标签）' : '点击切换为 OR（含任意标签）'
+  modeBtn.addEventListener('click', () => {
+    filterTagMode = filterTagMode === 'OR' ? 'AND' : 'OR'
+    lastListSig = ''
+    renderTagFilterBar()
+    renderSessions(lastSessions)
+  })
+  bar.appendChild(modeBtn)
+
+  for (const tag of filterTags) {
+    const chip = document.createElement('span')
+    chip.className = 'tag-filter-chip'
+    chip.style.cssText = tagColor(tag)
+    chip.textContent = tag
+    const rm = document.createElement('span')
+    rm.className = 'tag-filter-rm'
+    rm.textContent = '×'
+    rm.addEventListener('click', (e) => {
+      e.stopPropagation()
+      filterTags.delete(tag)
+      lastListSig = ''
+      renderTagFilterBar()
+      renderSessions(lastSessions)
+    })
+    chip.appendChild(rm)
+    bar.appendChild(chip)
+  }
+
+  const clearAll = document.createElement('button')
+  clearAll.className = 'tag-filter-clear'
+  clearAll.textContent = '清除'
+  clearAll.addEventListener('click', () => {
+    filterTags.clear()
+    lastListSig = ''
+    renderTagFilterBar()
+    renderSessions(lastSessions)
+  })
+  bar.appendChild(clearAll)
+}
+
+// 事件委托：点击会话列表里的标签 span 切换过滤
+sessionList.addEventListener('click', (e) => {
+  const tag = (e.target as HTMLElement).closest<HTMLElement>('[data-tag]')
+  if (tag === null) return
+  e.stopPropagation()
+  const name = tag.dataset['tag'] ?? ''
+  if (name === '') return
+  if (filterTags.has(name)) filterTags.delete(name)
+  else filterTags.add(name)
+  lastListSig = ''
+  renderTagFilterBar()
+  renderSessions(lastSessions)
+})
 
 // ── 搜索 + 一键清除 ───────────────────────────────────────────────────────
 
@@ -1153,6 +1362,85 @@ window.addEventListener('DOMContentLoaded', () => {
     if (searchActive || document.hidden) return
     void loadSessions()
   }, 3_000)
+
+  // ── 侧栏拖拽调整宽度 ──────────────────────────────────────────────────────
+  const sidebar = document.getElementById('sidebar')!
+  const resizer = document.getElementById('sidebar-resizer')
+  const SIDEBAR_WIDTH_KEY = 'clio-sidebar-width'
+  const savedWidth = localStorage.getItem(SIDEBAR_WIDTH_KEY)
+  if (savedWidth !== null) sidebar.style.width = savedWidth
+
+  resizer?.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+    resizer.classList.add('dragging')
+    const startX = e.clientX
+    const startW = sidebar.offsetWidth
+    function onMove(ev: MouseEvent): void {
+      const w = Math.max(200, Math.min(520, startW + ev.clientX - startX))
+      sidebar.style.width = `${w}px`
+    }
+    function onUp(): void {
+      resizer?.classList.remove('dragging')
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, sidebar.style.width)
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  })
+
+  // ── 键盘导航增强 ─────────────────────────────────────────────────────────
+  document.addEventListener('keydown', (e) => {
+    // 当焦点在输入框时不响应列表导航
+    if (document.activeElement instanceof HTMLInputElement ||
+        document.activeElement instanceof HTMLTextAreaElement) return
+
+    const items = Array.from(sessionList.querySelectorAll<HTMLElement>('.session-item'))
+    if (items.length === 0) return
+
+    const curIdx = items.findIndex((el) => el.dataset['sid'] === selectedId)
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      const next = curIdx < items.length - 1 ? items[curIdx + 1] : items[0]
+      next?.scrollIntoView({ block: 'nearest' })
+      const sid = next?.dataset['sid']
+      if (sid) {
+        const s = lastSessions.find((x) => x.sessionId === sid)
+        if (s) void selectSession(s)
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      const prev = curIdx > 0 ? items[curIdx - 1] : items[items.length - 1]
+      prev?.scrollIntoView({ block: 'nearest' })
+      const sid = prev?.dataset['sid']
+      if (sid) {
+        const s = lastSessions.find((x) => x.sessionId === sid)
+        if (s) void selectSession(s)
+      }
+    } else if (e.key === 'Home' && e.ctrlKey) {
+      e.preventDefault()
+      const first = items[0]
+      first?.scrollIntoView({ block: 'nearest' })
+      const sid = first?.dataset['sid']
+      if (sid) {
+        const s = lastSessions.find((x) => x.sessionId === sid)
+        if (s) void selectSession(s)
+      }
+    } else if (e.key === 'End' && e.ctrlKey) {
+      e.preventDefault()
+      const last = items[items.length - 1]
+      last?.scrollIntoView({ block: 'nearest' })
+      const sid = last?.dataset['sid']
+      if (sid) {
+        const s = lastSessions.find((x) => x.sessionId === sid)
+        if (s) void selectSession(s)
+      }
+    } else if (e.key === 'Backspace' && activeTabId !== null) {
+      e.preventDefault()
+      removeTab(activeTabId)
+    }
+  })
 
   // ── 启动时应用持久化设置（主题/字号/字体/语言）──────────────────────
   applyTheme(appSettings.theme)

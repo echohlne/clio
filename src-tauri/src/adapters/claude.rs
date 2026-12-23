@@ -1410,8 +1410,8 @@ impl ClaudeAdapter {
             }
         }
 
-        let (archived, tags, custom_title) =
-            self.read_sidecar_meta(path).await.unwrap_or_default();
+        let (archived, tags, custom_title, pinned) =
+            self.read_sidecar_meta(path).await.unwrap_or((false, vec![], None, false));
 
         let mut extra = HashMap::new();
         if let Some(branch) = &git_branch {
@@ -1433,6 +1433,7 @@ impl ClaudeAdapter {
             archived,
             tags,
             custom_title,
+            pinned,
             file_size: meta.size,
             is_human_initiated,
             extra,
@@ -1443,10 +1444,10 @@ impl ClaudeAdapter {
     async fn read_sidecar_meta(
         &self,
         jsonl_path: &Path,
-    ) -> Result<(bool, Vec<String>, Option<String>)> {
+    ) -> Result<(bool, Vec<String>, Option<String>, bool)> {
         let path = jsonl_path.with_extension("clio.json");
         if !self.storage.exists(&path).await {
-            return Ok((false, vec![], None));
+            return Ok((false, vec![], None, false));
         }
         let bytes = self.storage.read_file(&path).await?;
         let v: serde_json::Value = serde_json::from_slice(&bytes)?;
@@ -1464,7 +1465,8 @@ impl ClaudeAdapter {
             .get("customTitle")
             .and_then(|t| t.as_str())
             .map(|s| s.to_string());
-        Ok((archived, tags, custom_title))
+        let pinned = v.get("pinned").and_then(|p| p.as_bool()).unwrap_or(false);
+        Ok((archived, tags, custom_title, pinned))
     }
 }
 

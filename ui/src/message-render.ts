@@ -308,6 +308,27 @@ export function renderBodyWithMode(container: HTMLElement, m: ViewMessage, mode:
           const badge = document.createElement('div')
           badge.className = 'tool-badge'
           const isEditable = (name === 'Edit' || name === 'Write') && parsed !== null
+          // 文件路径：可点击复制完整路径（badge 展示的是截短形式）
+          const fullPath = (() => {
+            try {
+              const p = JSON.parse(part.text) as Record<string, unknown>
+              return String(p['file_path'] ?? p['notebook_path'] ?? '') || ''
+            } catch { return '' }
+          })()
+          if (fullPath !== '') {
+            badge.classList.add('has-path')
+            badge.title = `${fullPath}\n点击复制路径`
+            badge.addEventListener('click', () => {
+              void navigator.clipboard.writeText(fullPath).then(() => {
+                const prev = badge.dataset['pathFlash']
+                badge.classList.add('path-copied')
+                if (prev !== undefined) clearTimeout(Number(prev))
+                badge.dataset['pathFlash'] = String(setTimeout(() => {
+                  badge.classList.remove('path-copied')
+                }, 1200))
+              })
+            })
+          }
           if (isEditable) {
             badge.classList.add('expandable')
             const icon = document.createElement('span')

@@ -61,6 +61,8 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     ctx_copy_resume: '复制 resume 命令',
     ctx_rename: '重命名…',
     ctx_tag: '设置标签…',
+    ctx_pin: '置顶会话',
+    ctx_unpin: '取消置顶',
     ctx_fork: '分叉会话',
     ctx_archive: '归档会话',
     ctx_unarchive: '取消归档',
@@ -99,6 +101,7 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     meta_count: '消息',
     meta_tokens: 'Token',
     // 侧栏会话分组
+    session_group_pinned: '📌 置顶',
     session_group_today: '今天',
     session_group_yesterday: '昨天',
     session_group_week: '本周',
@@ -286,6 +289,8 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     ctx_copy_resume: 'Copy Resume Command',
     ctx_rename: 'Rename…',
     ctx_tag: 'Edit Tags…',
+    ctx_pin: 'Pin Session',
+    ctx_unpin: 'Unpin Session',
     ctx_fork: 'Fork Session',
     ctx_archive: 'Archive',
     ctx_unarchive: 'Unarchive',
@@ -324,6 +329,7 @@ const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     meta_count: 'Messages',
     meta_tokens: 'Tokens',
     // sidebar session groups
+    session_group_pinned: '📌 Pinned',
     session_group_today: 'Today',
     session_group_yesterday: 'Yesterday',
     session_group_week: 'This week',

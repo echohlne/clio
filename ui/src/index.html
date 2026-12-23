@@ -1309,9 +1309,8 @@
       user-select: none;
       transition: background 0.1s;
     }
-    .tool-badge.expandable {
-      cursor: pointer;
-    }
+    .tool-badge.has-path { cursor: pointer; }
+    .tool-badge.path-copied { border-color: var(--green); color: var(--green); }
     .tool-badge.expandable:hover {
       background: color-mix(in srgb, var(--accent) 13%, transparent);
       color: var(--text-muted);
@@ -1427,6 +1426,18 @@
       margin-top: 4px;
       max-height: 300px;
       overflow-y: auto;
+    }
+
+    /* ── 置顶徽章 ── */
+    .session-pin-badge {
+      font-size: 0.75rem;
+      margin-right: 1px;
+      flex-shrink: 0;
+      opacity: 0.7;
+      line-height: 1;
+    }
+    .session-item.pinned {
+      border-left-color: color-mix(in srgb, var(--orange) 60%, transparent);
     }
 
     /* ── 会话列表活跃标注（替代独立任务面板）── */
@@ -1985,8 +1996,116 @@
     }
     #view-mode-bar .view-tab.active:hover { background: var(--accent); }
 
-    /* ── 侧栏会话列表 ── */
-    #sidebar { width: 292px; }
+    /* ── 侧栏拖拽把手 ── */
+    #sidebar-resizer {
+      position: absolute;
+      right: -3px;
+      top: 0;
+      bottom: 0;
+      width: 6px;
+      cursor: col-resize;
+      z-index: 10;
+      transition: background 0.1s;
+    }
+    #sidebar-resizer:hover, #sidebar-resizer.dragging {
+      background: color-mix(in srgb, var(--accent) 55%, transparent);
+    }
+    #sidebar { position: relative; }
+
+    /* ── 统计面板 ── */
+    #stats-panel {
+      display: none;
+      padding: 8px 14px 6px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .stats-row { display: flex; gap: 6px; }
+    .stats-cell {
+      display: inline-flex; align-items: baseline; gap: 4px;
+      padding: 1px 8px; border-radius: 999px;
+      background: var(--bg-input); border: 1px solid var(--border);
+      font-size: 0.72rem; white-space: nowrap;
+    }
+    .stats-val { font-weight: 700; color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .stats-lbl { color: var(--text-sub); }
+    .stats-heatmap {
+      display: flex; gap: 1px; align-items: stretch;
+    }
+    .stats-heat-seg {
+      flex: 1; height: 8px; border-radius: 1px;
+      background: transparent;
+    }
+
+    /* ── 轮次小地图（右侧浮动）── */
+    #turn-minimap {
+      position: absolute;
+      right: 6px;
+      top: 120px;
+      bottom: 120px;
+      width: 10px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 60;
+      overflow: hidden;
+      padding: 3px 2px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--bg-alt) 72%, transparent);
+      border: 1px solid var(--border);
+    }
+    .turn-mm-seg {
+      flex: 1 1 0;
+      min-height: 3px;
+      width: 100%;
+      border: none;
+      border-radius: 2px;
+      background: color-mix(in srgb, var(--accent) 30%, var(--border-mid));
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.1s, transform 0.1s;
+    }
+    .turn-mm-seg:hover {
+      background: var(--accent);
+      transform: scaleX(1.25);
+    }
+
+    /* ── 标签过滤 bar ── */
+    #tag-filter-bar {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .tag-filter-mode,
+    .tag-filter-clear {
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border-mid);
+      background: var(--bg-input);
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: background 0.1s, color 0.1s;
+    }
+    .tag-filter-mode:hover, .tag-filter-clear:hover { background: var(--bg-hover); color: var(--text); }
+    .tag-filter-chip {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 0.75rem; font-weight: 500;
+      padding: 1px 6px; border-radius: 4px;
+    }
+    .tag-filter-rm {
+      cursor: pointer; font-weight: 700; opacity: 0.6; padding: 0 1px;
+    }
+    .tag-filter-rm:hover { opacity: 1; }
+    .session-tag { cursor: pointer; }
+    .session-tag:hover { opacity: 0.8; }
     .session-group {
       position: sticky; top: 0; z-index: 2; margin: 0; padding: 6px 14px 4px;
       font-size: 0.69rem; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase;
@@ -2092,11 +2211,14 @@
   <div id="layout">
     <!-- 侧栏 -->
     <div id="sidebar">
+      <div id="sidebar-resizer"></div>
       <div id="sidebar-header">
         <span class="sidebar-label" data-i18n="sessions_label">会话</span>
         <div class="sidebar-header-spacer"></div>
         <span id="session-count">…</span>
       </div>
+      <!-- 统计面板：今天/本周汇总 + 热力图 -->
+      <div id="stats-panel"></div>
       <!-- 搜索框移至侧栏，紧贴 header 下方 -->
       <div id="sidebar-search">
         <span id="sidebar-search-icon">
@@ -2150,6 +2272,8 @@
           <div class="empty-state-sub" data-i18n="empty_sub">Ctrl+K 打开命令面板快速跳转</div>
         </div>
       </div>
+      <!-- 轮次小地图（右侧浮动，点击快速跳段）-->
+      <div id="turn-minimap" style="display:none"></div>
       <!-- 调用树面板（视图切换）-->
       <div id="calltree-area"></div>
       <!-- 滚到底部浮动按钮 -->
@@ -2172,6 +2296,7 @@
     <div class="ctx-sep"></div>
     <div class="ctx-item" id="ctx-rename" data-i18n="ctx_rename">重命名…</div>
     <div class="ctx-item" id="ctx-tag" data-i18n="ctx_tag">设置标签…</div>
+    <div class="ctx-item" id="ctx-pin" data-i18n="ctx_pin">置顶会话</div>
     <div class="ctx-item" id="ctx-fork" data-i18n="ctx_fork">分叉会话</div>
     <div class="ctx-item" id="ctx-archive" data-i18n="ctx_archive">归档会话</div>
     <div class="ctx-sep"></div>

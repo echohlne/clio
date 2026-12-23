@@ -60,6 +60,9 @@ pub struct Session {
     pub archived: bool,
     pub tags: Vec<String>,
     pub custom_title: Option<String>,
+    /// 置顶：始终显示在列表顶部的独立分组
+    #[serde(default, skip_serializing_if = "skip_bool")]
+    pub pinned: bool,
     pub file_size: u64,
     /// 是否由人在终端发起（false = 工具/子代理/API 产生）
     pub is_human_initiated: bool,

@@ -46,6 +46,7 @@ pub fn run() {
             commands::rename_session,
             commands::tag_session,
             commands::archive_session,
+            commands::pin_session,
             commands::fork_session,
             commands::open_path,
             commands::resume_command,
