@@ -18,4 +18,7 @@ export default defineConfig({
     port: 3080,
     strictPort: true,
   },
+  test: {
+    environment: 'node',
+  },
 })

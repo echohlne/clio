@@ -77,10 +77,22 @@ export function getActiveViewState(): SessionViewState | null {
   return activeSessionId !== null ? getViewState(activeSessionId) : null
 }
 
+/** 注册表上限：超过 8 个标签页也留点余量给历史浏览，防止长会话无限驻留内存 */
+const SESSION_STORE_CAP = 32
+
 export function getViewState(sessionId: string): SessionViewState {
   let st = sessionStore.get(sessionId)
   if (st === undefined) {
+    // LRU 淘汰：超出上限时删除最老的条目（Map 迭代顺序 = 插入顺序）
+    if (sessionStore.size >= SESSION_STORE_CAP) {
+      const oldest = sessionStore.keys().next().value
+      if (oldest !== undefined) sessionStore.delete(oldest)
+    }
     st = createSessionViewState(sessionId)
+    sessionStore.set(sessionId, st)
+  } else {
+    // 访问过的条目移到末尾（模拟 LRU）
+    sessionStore.delete(sessionId)
     sessionStore.set(sessionId, st)
   }
   return st

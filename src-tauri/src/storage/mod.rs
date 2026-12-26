@@ -26,6 +26,9 @@ pub trait Storage: Send + Sync {
     /// 文件是否存在
     async fn exists(&self, path: &Path) -> bool;
 
+    /// 递归创建目录（相当于 mkdir -p）
+    async fn create_dir_all(&self, path: &Path) -> Result<()>;
+
     /// 列出目录下所有直接子项
     async fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
 

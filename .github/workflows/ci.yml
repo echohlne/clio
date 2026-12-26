@@ -22,6 +22,7 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: npm test
 
   backend:
     name: Rust check
