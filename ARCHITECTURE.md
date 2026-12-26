@@ -1,7 +1,7 @@
 # clio — 架构文档
 
-**版本：** 0.2 · 2026-12-19  
-**定位：** AI CLI 会话浏览器（Claude Code 优先，Codex 等后续接入），Tauri 2 / Rust 实现，替代 Electron 版 sesward。
+**版本：** 0.3 · 2026-12-26  
+**定位：** AI CLI 会话浏览器（Claude Code 优先，Gemini/Codex 等后续接入），Tauri 2 / Rust 实现，替代 Electron 版 sesward。
 
 ---
 
@@ -165,17 +165,28 @@ pub trait Storage: Send + Sync {
 
 | Command | 参数 | 返回 |
 |---------|------|------|
-| `list_sessions` | `includeArchived?`, `search?`, `humanOnly?` | `Session[]` |
-| `get_messages` | `nativeId`, `cursor?`, `pageSize?` | `MessagePage` |
-| `get_last_messages` | `nativeId`, `count?` | `MessagePage` |
-| `get_usage` | `nativeId` | `TokenUsage` |
-| `search_messages` | `query`, `limit?` | `SearchHit[]` |
-| `rename_session` | `nativeId`, `title` | `bool` |
-| `tag_session` | `nativeId`, `tag?` | `bool` |
-| `archive_session` | `nativeId`, `archived` | `bool` |
-| `open_path` | `dirPath` | `bool` |
-| `resume_command` | `nativeId` | `String` |
-| `open_in_terminal` | `nativeId`, `cwd` | `bool` |
+| `list_sessions` | `includeArchived?`, `search?`, `humanOnly?` | `{ sessions: Session[], total: number }` |
+| `get_session` | `sessionId` | `Session` |
+| `get_messages` | `sessionId`, `cursor?`, `pageSize?` | `MessagePage` |
+| `get_last_messages` | `sessionId`, `count?` | `MessagePage` |
+| `get_tree_messages` | `sessionId`, `limit?` | `MessagePage`（含子代理消息） |
+| `get_usage` | `sessionId` | `TokenUsage` |
+| `search_messages` | `query`, `limit?` | `{ hits: SearchHit[] }` |
+| `search_session_messages` | `sessionId`, `query`, `limit?` | `SearchHit[]` |
+| `export_session_html` | `sessionId`, `html` | `{ ok, path }` |
+| `export_session_jsonl` | `sessionId` | `{ ok, path }` |
+| `rename_session` | `sessionId`, `title` | `{ ok }` |
+| `tag_session` | `sessionId`, `tag?` | `{ ok }` |
+| `archive_session` | `sessionId`, `archived` | `{ ok }` |
+| `pin_session` | `sessionId`, `pinned` | `{ ok }` |
+| `fork_session` | `sessionId` | `{ ok, newId }` |
+| `get_tag_registry` | — | `TagDef[]` |
+| `set_tag_registry` | `tags` | `{ ok }` |
+| `open_path` | `dirPath` | `{ ok }` |
+| `resume_command` | `sessionId` | `String` |
+| `open_in_terminal` | `sessionId`, `cwd` | `{ ok }` |
+| `claude_get_path` | — | `string \| null` |
+| `claude_set_path` | `path` | `{ ok }` |
 
 依赖注入：`lib.rs` 里 `tauri::Builder::manage(AppState { store, storage })`，commands 通过 `State<AppState>` 取 `Arc<dyn SessionStore>`。换适配器只改这一处组装代码。
 

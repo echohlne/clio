@@ -40,7 +40,6 @@ pub fn run() {
             commands::get_usage,
             commands::search_messages,
             commands::search_session_messages,
-            commands::get_session_raw,
             commands::export_session_html,
             commands::export_session_jsonl,
             commands::rename_session,

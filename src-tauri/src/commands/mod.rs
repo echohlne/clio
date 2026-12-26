@@ -163,25 +163,6 @@ pub async fn search_messages(
     Ok(serde_json::json!({ "hits": hits }))
 }
 
-/// 原始 JSONL 内容（base64 编码传输），供前端导出为 .jsonl 文件
-#[tauri::command]
-pub async fn get_session_raw(
-    state: State<'_, AppState>,
-    session_id: String,
-) -> Result<String, String> {
-    use base64::Engine;
-    let path = state
-        .store
-        .session_file_path(&session_id)
-        .map_err(|e| e.to_string())?;
-    let bytes = state
-        .storage
-        .read_file(&path)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
-}
-
 // ── 导出（写入用户「下载」目录，绕过 WebView 的 Blob 下载限制）───────────────
 
 /// 会话 id → 文件名安全前缀（uuid 截前 8 位；非 uuid 时整体清洗）

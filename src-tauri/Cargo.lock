@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "clio"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -467,7 +467,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-single-instance",
  "tokio",
- "walkdir",
 ]
 
 [[package]]

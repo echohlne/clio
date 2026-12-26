@@ -94,7 +94,9 @@ const PURIFY_CONFIG = {
     'a', 'img',
     'div', 'span', 'button', 'input',
   ],
-  ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'id', 'type', 'data-lang', 'src', 'alt', 'title', 'colspan', 'rowspan', 'align'],
+  // 不放行 id：会话内容可借此注入任意 id 做 DOM clobbering，
+  // 而前端大量依赖 document.getElementById（N-20）；class 仅为样式钩子，保留
+  ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'type', 'data-lang', 'src', 'alt', 'title', 'colspan', 'rowspan', 'align'],
 }
 
 // ── 格式化工具 ────────────────────────────────────────────────────────────────

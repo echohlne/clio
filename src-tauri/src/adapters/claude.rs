@@ -22,8 +22,9 @@ use crate::core::model::{
 use crate::core::store::{ListOpts, SessionStore};
 use crate::storage::Storage;
 
-/// 消息缓存最多保留几份会话（LRU）——只留最近打开的，避免整库常驻内存
-const MESSAGE_CACHE_CAP: usize = 2;
+/// 消息缓存最多保留几份会话（LRU）——调用树加载子代理文件也走同一缓存，
+/// 容量太小（2）时父会话与子代理互相驱逐；8 能容纳一个带多个子代理的会话
+const MESSAGE_CACHE_CAP: usize = 8;
 /// 摘要 / 用量缓存条目上限（会话文件被删后条目不会自动消失，需要封顶）
 const SUMMARY_CACHE_CAP: usize = 512;
 const USAGE_CACHE_CAP: usize = 512;
@@ -242,12 +243,20 @@ fn strip_interrupt_wrapper(s: &str) -> String {
 /// Claude Code 在工具调用被用户取消时，content 是一个单 text 块，
 /// 文本形如 "[Requête interrompue …]" / "[Request interrupted …]"，
 /// 应当视为系统注入而非用户输入。
+/// 只有完全命中已知通知格式才丢弃：宽松的「含 interrupt」会把
+/// "[帮我看看 interrupt 相关的 bug]" 这类真实用户输入整块误删（N-14）
 fn is_interrupt_notice(s: &str) -> bool {
     let s = s.trim();
-    // 以 "[" 开头、以 "]" 结尾（单行通知格式）
-    s.starts_with('[')
-        && s.ends_with(']')
-        && (s.contains("interrompu") || s.contains("interrupted") || s.contains("interrupt"))
+    if !(s.starts_with('[') && s.ends_with(']')) {
+        return false;
+    }
+    const KNOWN_PREFIXES: [&str; 4] = [
+        "[Request interrupted by user",
+        "[Request interrupted",
+        "[Requête interrompue par l'utilisateur",
+        "[Requête interrompue",
+    ];
+    KNOWN_PREFIXES.iter().any(|p| s.starts_with(p)) && s.chars().count() <= 80
 }
 
 /// content 数组 → 渲染层字符串 + 工具调用/结果结构（调用树用）。
@@ -260,11 +269,16 @@ fn extract_content_and_tools(
     let mut tool_calls = Vec::new();
     let mut tool_results = Vec::new();
     match content {
-        serde_json::Value::String(s) => (
-            escape_markers(&strip_interrupt_wrapper(s)),
-            tool_calls,
-            tool_results,
-        ),
+        serde_json::Value::String(s) => {
+            // 字符串分支与数组分支对称处理插话包装与打断通知（N-14）
+            let clean = strip_interrupt_wrapper(s);
+            let text = if is_interrupt_notice(&clean) {
+                String::new()
+            } else {
+                escape_markers(&clean)
+            };
+            (text, tool_calls, tool_results)
+        }
         serde_json::Value::Array(arr) => {
             let mut out = String::new();
             for item in arr {
@@ -803,6 +817,12 @@ impl SessionStore for ClaudeAdapter {
         let root = self.projects_root();
         let mut sessions = Vec::new();
 
+        // ~/.claude/projects 不存在说明 Claude Code 未安装或未使用过，
+        // 返回空列表而非错误（3.3：首次运行时显示友好空状态，不显示「加载失败」）
+        if !root.exists() {
+            return Ok(sessions);
+        }
+
         for dir_res in
             std::fs::read_dir(&root).with_context(|| format!("read_dir {}", root.display()))?
         {
@@ -813,6 +833,15 @@ impl SessionStore for ClaudeAdapter {
             for file_res in std::fs::read_dir(&dir)? {
                 let path = file_res?.path();
                 if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
+                    continue;
+                }
+                // agent-*.jsonl 是子代理线程文件，不是独立会话（N-10）
+                if path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|n| n.starts_with("agent-"))
+                    .unwrap_or(false)
+                {
                     continue;
                 }
 
@@ -1105,6 +1134,17 @@ impl SessionStore for ClaudeAdapter {
                     .and_then(|s| s.to_str())
                     .unwrap_or("")
                     .to_string();
+                // agent-*.jsonl 是子代理线程文件，不是独立会话，
+                // 它的内容已在父会话搜索中覆盖，重复命中只会挤占 limit
+                if native_id.starts_with("agent-") {
+                    continue;
+                }
+                // 归档会话默认不参与搜索：sidecar 只有小 JSON，读取代价远低于整份解析
+                if let Ok((archived, _, _, _)) = self.read_sidecar_meta(&path).await {
+                    if archived {
+                        continue;
+                    }
+                }
                 let modified = std::fs::metadata(&path)
                     .ok()
                     .and_then(|m| m.modified().ok())
@@ -1206,7 +1246,10 @@ impl SessionStore for ClaudeAdapter {
             if let Ok(raw) = self.storage.read_file(&src_sidecar).await {
                 if let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&raw) {
                     if let Some(obj) = v.as_object_mut() {
+                        // 副本不继承归档状态，也不继承置顶——
+                        // 置顶是对原始会话的「书签」，分叉后是新会话，不该默认置顶（3.9）
                         obj.insert("archived".to_string(), serde_json::Value::Bool(false));
+                        obj.remove("pinned");
                     }
                     let dst_sidecar = dst.with_extension("clio.json");
                     let content = serde_json::to_vec_pretty(&v)?;
@@ -1236,7 +1279,9 @@ impl SessionStore for ClaudeAdapter {
     }
 
     fn resume_command(&self, native_id: &str) -> Option<String> {
-        Some(format!("claude --resume {}", native_id))
+        // id 加引号：native_id 通常是 UUID，不会含特殊字符，
+        // 但加引号能防止含空格的异常值在 cmd /k 里被解析为多个参数（3.8）
+        Some(format!("claude --resume \"{}\"", native_id))
     }
 }
 
@@ -1305,7 +1350,6 @@ fn with_messages_cached<R>(
             && modified_ms >= cached_modified
             && fp.is_some()
             && fp == Some(cached_fp);
-        let _ = cached_fp; // suppress unused warning
         if reusable {
             if size > consumed {
                 let (lines, valid) = read_tail_lines(path, consumed)?;
@@ -1426,20 +1470,18 @@ impl ClaudeAdapter {
                 if let Some(msg) = &entry.message {
                     if msg.role.as_deref() == Some("user") {
                         if let Some(c) = &msg.content {
-                            // extract_text 只取 text 块，纯 tool_result 消息本来就是空串；
-                            // 不要再按「正文里出现 tool_result 字样」过滤 —— 那会误杀
-                            // 正常提到 tool_result 的用户输入（实测 111 个会话里误杀 6 个）
                             let text = extract_text(c);
-                            if !text.is_empty() {
-                                first_prompt = Some(text.chars().take(200).collect());
+                            // <system-reminder> 注入的内容不能作为会话标题：
+                            // 过滤掉以 `<system-reminder` 开头的文本，避免泄露内部指令
+                            let clean = text.trim();
+                            if !clean.is_empty() && !clean.starts_with("<system-reminder") {
+                                first_prompt = Some(clean.chars().take(200).collect());
                             }
                         }
                     }
                 }
             }
             // 人类发起判定：promptSource == "typed"（终端输入）或 origin.kind == "human"。
-            // SDK/子代理/API 会话没有这两个标记 —— 首条 user 文本不再作为兜底信号，
-            // 因为子代理会话同样含 user 角色文本，兜底会把所有会话都判成人类发起。
             if let Some(ps) = &entry.prompt_source {
                 if ps == "typed" || ps == "user" {
                     is_human_initiated = true;
@@ -1447,6 +1489,12 @@ impl ClaudeAdapter {
             }
             if entry.origin.as_ref().and_then(|o| o.kind.as_deref()) == Some("human") {
                 is_human_initiated = true;
+            }
+            // 提前退出：摘要所需的关键字段一旦收集完整，不再扫剩余行。
+            // 活跃会话每 3 秒整份重读，提前退出能把全量解析省掉大半。
+            // 条件：cwd / created_at / first_prompt / is_human_initiated 四项都已确定
+            if !cwd.is_empty() && created_at != 0 && first_prompt.is_some() && is_human_initiated {
+                break;
             }
         }
 

@@ -1488,10 +1488,13 @@ function renderTabBar(): void {
 // ── 标签页右键菜单 ────────────────────────────────────────────────────────
 
 const tabCtxMenu = document.getElementById('tab-ctx-menu') as HTMLElement
+/** 右键目标标签的 sessionId（菜单项作用在它上，不是活动标签） */
+let tabCtxTargetId: string | null = null
 
 function showTabCtxMenu(e: MouseEvent, sessionId: string): void {
   const idx = openTabs.findIndex((t) => t.sessionId === sessionId)
   if (idx === -1) return
+  tabCtxTargetId = sessionId
 
   // 更新菜单项可见性
   document.getElementById('tab-ctx-close-left')?.toggleAttribute('hidden', idx === 0)
@@ -1533,15 +1536,15 @@ function closeTabsAside(sessionId: string, side: 'left' | 'right' | 'others'): v
 }
 
 document.getElementById('tab-ctx-close-left')?.addEventListener('click', () => {
-  if (activeTabId !== null) closeTabsAside(activeTabId, 'left')
+  if (tabCtxTargetId !== null) closeTabsAside(tabCtxTargetId, 'left')
   hideTabCtxMenu()
 })
 document.getElementById('tab-ctx-close-right')?.addEventListener('click', () => {
-  if (activeTabId !== null) closeTabsAside(activeTabId, 'right')
+  if (tabCtxTargetId !== null) closeTabsAside(tabCtxTargetId, 'right')
   hideTabCtxMenu()
 })
 document.getElementById('tab-ctx-close-others')?.addEventListener('click', () => {
-  if (activeTabId !== null) closeTabsAside(activeTabId, 'others')
+  if (tabCtxTargetId !== null) closeTabsAside(tabCtxTargetId, 'others')
   hideTabCtxMenu()
 })
 
