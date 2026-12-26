@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' http://localhost:3080 ipc: http://ipc.localhost; script-src 'self' 'unsafe-inline' http://localhost:3080; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost">
   <title>clio</title>
   <style>
     /* ── 字体链（Inter 优先，优于 Segoe UI 的视觉均匀度）── */
@@ -1803,7 +1803,7 @@
     .tl-dur-text {
       font-family: var(--font-mono); font-size: 0.7rem; color: var(--text-dim);
       font-variant-numeric: tabular-nums; white-space: nowrap;
-      opacity: 0; transition: opacity 0.1s;
+      opacity: 0.7; transition: opacity 0.1s;
     }
     .tl-row:hover .tl-dur-text { opacity: 1; }
     .tl-badge { font-size: 0.65rem; font-weight: 700; border-radius: 4px; padding: 1px 5px; flex-shrink: 0; }

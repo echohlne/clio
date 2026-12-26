@@ -145,6 +145,7 @@ const ICONS: Record<string, string> = {
   spark: '<path d="M8 2l1.6 3.9L13.5 7.5 9.6 9.1 8 13l-1.6-3.9L2.5 7.5l3.9-1.6z"/>',
   chat: '<path d="M2.5 3.5h11v7.5H7l-3 2.8v-2.8H2.5z"/>',
   gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M3.8 3.8l1.4 1.4M10.8 10.8l1.4 1.4M12.2 3.8l-1.4 1.4M5.2 10.8l-1.4 1.4"/>',
+  refresh: '<path d="M13 8a5 5 0 1 1-1.5-3.5"/><path d="M12.8 2.6v2.6h-2.6"/>',
   user: '<circle cx="8" cy="5.5" r="2.6"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/>',
 }
 
@@ -679,7 +680,7 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     bar.appendChild(collapseAll)
 
     const refreshBtn = el('button', 'tl-btn tl-btn-icon')
-    refreshBtn.innerHTML = svgIcon('gear', 'tl-ico')
+    refreshBtn.innerHTML = svgIcon('refresh', 'tl-ico')
     refreshBtn.title = t('calltree_refresh')
     refreshBtn.addEventListener('click', () => { render(true) })
     bar.appendChild(refreshBtn)
@@ -988,8 +989,9 @@ export function createCallTree(area: HTMLElement, host: CallTreeHost): CallTreeC
     fillHighlighted(prompt, turn.prompt || t('calltree_no_prompt'), filter.query.trim().toLowerCase())
     head.appendChild(prompt)
 
-    // 头部只留关键信号：出错才亮红徽章；时间放 title 悬浮查看
+    // 头部显示时间 + 关键信号（出错红徽章），耗时保留在 title 供精确查看
     const meta = el('span', 'tl-turn-meta')
+    if (turn.startTs > 0) meta.appendChild(el('span', 'tl-chip time', fmtTs(turn.startTs)))
     if (turn.errCount > 0) meta.appendChild(el('span', 'tl-chip err', t('calltree_errors_n', { n: turn.errCount })))
     head.appendChild(meta)
     if (turn.startTs > 0) {

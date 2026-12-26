@@ -385,6 +385,10 @@ async function loadSessions(): Promise<void> {
       const updated = list.find((s) => s.sessionId === selectedId)
       if (updated !== undefined) {
         void reloadCurrentSession(updated)
+        // 调用树停留时也跟随轮询刷新（补 3.7 缺口：之前只在切换面板时刷一次）
+        if (calltreeArea?.classList.contains('visible')) {
+          callTree?.render()
+        }
       }
     }
   } catch {
