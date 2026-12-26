@@ -315,20 +315,6 @@ export function renderBodyWithMode(container: HTMLElement, m: ViewMessage, mode:
               return String(p['file_path'] ?? p['notebook_path'] ?? '') || ''
             } catch { return '' }
           })()
-          if (fullPath !== '') {
-            badge.classList.add('has-path')
-            badge.title = `${fullPath}\n点击复制路径`
-            badge.addEventListener('click', () => {
-              void navigator.clipboard.writeText(fullPath).then(() => {
-                const prev = badge.dataset['pathFlash']
-                badge.classList.add('path-copied')
-                if (prev !== undefined) clearTimeout(Number(prev))
-                badge.dataset['pathFlash'] = String(setTimeout(() => {
-                  badge.classList.remove('path-copied')
-                }, 1200))
-              })
-            })
-          }
           if (isEditable) {
             badge.classList.add('expandable')
             const icon = document.createElement('span')
@@ -340,14 +326,51 @@ export function renderBodyWithMode(container: HTMLElement, m: ViewMessage, mode:
             badge.appendChild(label)
             const diffEl = buildDiffBlock(name, parsed!)
             diffEl.style.display = 'none'
+            // 可编辑工具（Edit/Write）：徽标只负责展开/收起 diff。
+            // 复制路径挪到徽标内的独立小图标上——同一元素挂两个 click 监听
+            // 会导致一次点击既复制又展开，反馈叠在一起
             badge.addEventListener('click', () => {
               const isOpen = badge.classList.toggle('open')
               icon.textContent = isOpen ? '▼' : '▶'
               diffEl.style.display = isOpen ? 'block' : 'none'
             })
+            if (fullPath !== '') {
+              badge.classList.add('has-path')
+              badge.title = `${fullPath}\n点击复制路径`
+              const copyBtn = document.createElement('span')
+              copyBtn.className = 'tool-badge-copy-btn'
+              copyBtn.textContent = '⧉'
+              copyBtn.title = '复制完整路径'
+              copyBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation()
+                void navigator.clipboard.writeText(fullPath).then(() => {
+                  badge.classList.add('path-copied')
+                  const prev = badge.dataset['pathFlash']
+                  if (prev !== undefined) clearTimeout(Number(prev))
+                  badge.dataset['pathFlash'] = String(setTimeout(() => {
+                    badge.classList.remove('path-copied')
+                  }, 1200))
+                })
+              })
+              badge.appendChild(copyBtn)
+            }
             container.appendChild(badge)
             container.appendChild(diffEl)
           } else {
+            if (fullPath !== '') {
+              badge.classList.add('has-path')
+              badge.title = `${fullPath}\n点击复制路径`
+              badge.addEventListener('click', () => {
+                void navigator.clipboard.writeText(fullPath).then(() => {
+                  const prev = badge.dataset['pathFlash']
+                  badge.classList.add('path-copied')
+                  if (prev !== undefined) clearTimeout(Number(prev))
+                  badge.dataset['pathFlash'] = String(setTimeout(() => {
+                    badge.classList.remove('path-copied')
+                  }, 1200))
+                })
+              })
+            }
             badge.textContent = detail ? `${name} · ${detail}${diffSummary}` : name
             container.appendChild(badge)
           }

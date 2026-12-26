@@ -29,6 +29,7 @@ pub struct ToolCallInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolResultInfo {
     #[serde(rename = "toolUseId")]
     pub tool_use_id: String,

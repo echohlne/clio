@@ -272,10 +272,20 @@ pub async fn tag_session(
     tag: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let val = match tag {
-        Some(t) if !t.is_empty() => serde_json::json!(t
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect::<Vec<_>>()),
+        // 逗号只是批量输入的分隔符：空段直接丢弃（"a,,b" → ["a","b"]），
+        // 并保留段内空格修剪；全部为空则视为清除标签
+        Some(t) if !t.is_empty() => {
+            let tags: Vec<String> = t
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if tags.is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::json!(tags)
+            }
+        }
         _ => serde_json::Value::Null,
     };
     write_sidecar_field(&state, &session_id, "tags", val).await?;
@@ -302,13 +312,30 @@ async fn write_sidecar_field(
         .store
         .sidecar_path(native_id)
         .map_err(|e| e.to_string())?;
+    // 读-改-写整份 sidecar 是非原子的：改名 / 打标签 / 置顶并发时各自读旧值
+    // 再整份写回，后写的会覆盖先写的。写入是低频操作，全局互斥即可，
+    // 不必按路径分片
+    let _guard = SIDECAR_WRITE_LOCK.lock().await;
     let mut obj: serde_json::Map<String, serde_json::Value> = if state.storage.exists(&path).await {
         let bytes = state
             .storage
             .read_file(&path)
             .await
             .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&bytes).unwrap_or_default()
+        match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            // 损坏（写到一半被 kill / 磁盘满）时不能静默清空整份元数据——
+            // 否则下一次写入就把标题 / 标签 / 归档全部丢掉且无提示。
+            // 保留现场到 *.bad 备份后向前端报错，由用户决定是否重写
+            Err(_) => {
+                let bad = path.with_extension("json.bad");
+                let _ = std::fs::copy(&path, &bad);
+                return Err(format!(
+                    "sidecar 文件损坏，已备份到 {}；请手工修复后再试",
+                    bad.display()
+                ));
+            }
+        }
     } else {
         serde_json::Map::new()
     };
@@ -329,6 +356,11 @@ async fn write_sidecar_field(
     Ok(())
 }
 
+/// sidecar 读-改-写的进程内互斥（见 write_sidecar_field 注释）。
+/// 用 tokio 异步锁：guard 要跨 .await 持有，std 锁不满足 Send
+static SIDECAR_WRITE_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+
 // ── Fork ──────────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -347,7 +379,11 @@ pub async fn fork_session(
 // ── 标签注册表（持久化到文件，不依赖 WebView localStorage origin）────────────
 
 fn tag_registry_path(storage: &Arc<dyn Storage>) -> std::path::PathBuf {
-    storage.home_dir().join(".claude").join("projects").join("clio-tag-registry.json")
+    storage
+        .home_dir()
+        .join(".claude")
+        .join("projects")
+        .join("clio-tag-registry.json")
 }
 
 #[tauri::command]
@@ -356,7 +392,11 @@ pub async fn get_tag_registry(state: State<'_, AppState>) -> Result<serde_json::
     if !state.storage.exists(&path).await {
         return Ok(serde_json::json!([]));
     }
-    let bytes = state.storage.read_file(&path).await.map_err(|e| e.to_string())?;
+    let bytes = state
+        .storage
+        .read_file(&path)
+        .await
+        .map_err(|e| e.to_string())?;
     let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or(serde_json::json!([]));
     Ok(val)
 }
@@ -371,7 +411,11 @@ pub async fn set_tag_registry(
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let bytes = serde_json::to_vec_pretty(&tags).map_err(|e| e.to_string())?;
-    state.storage.write_file(&path, &bytes).await.map_err(|e| e.to_string())?;
+    state
+        .storage
+        .write_file(&path, &bytes)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "ok": true }))
 }
 

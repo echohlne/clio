@@ -61,6 +61,20 @@ export function loadSettings(): AppSettings {
       const oldTheme = localStorage.getItem('sesward-theme')
       if (oldTheme === 'light' || oldTheme === 'dark') saved.theme = oldTheme
     }
+    // 逐字段校验：localStorage 可能被手工改坏，任意值直接落回默认，
+    // 避免 fontSize: "abc"、viewMode: "xxx" 之类驱动出怪状态
+    if (saved.theme !== 'dark' && saved.theme !== 'light') delete saved.theme
+    if (saved.viewMode !== 'clean' && saved.viewMode !== 'full') delete saved.viewMode
+    if (typeof saved.fontSize !== 'number' || !Number.isFinite(saved.fontSize) ||
+        saved.fontSize < 10 || saved.fontSize > 22) delete saved.fontSize
+    if (typeof saved.filterUserOnly !== 'boolean') delete saved.filterUserOnly
+    if (typeof saved.filterArchived !== 'boolean') delete saved.filterArchived
+    if (typeof saved.lang !== 'string' || (saved.lang !== 'zh' && saved.lang !== 'en')) delete saved.lang
+    if (saved.fontSans !== undefined && FONT_SANS_MAP[saved.fontSans] === undefined) delete saved.fontSans
+    if (saved.fontMono !== undefined && FONT_MONO_MAP[saved.fontMono] === undefined) delete saved.fontMono
+    if (!Array.isArray(saved.tagPalette) || saved.tagPalette.some((h) => typeof h !== 'number')) {
+      delete saved.tagPalette
+    }
     return { ...DEFAULT_SETTINGS, ...saved }
   } catch {
     return { ...DEFAULT_SETTINGS }
@@ -124,21 +138,37 @@ export function saveTagRegistry(tags: TagDef[]): void {
   // 双写：localStorage 保证同步读取；invoke 持久化到 Rust 文件（跨 origin 共享）
   localStorage.setItem(TAG_REGISTRY_KEY, JSON.stringify(tags))
   void invoke('set_tag_registry', { tags })
+    .catch((err: unknown) => { console.warn('[clio] set_tag_registry failed:', err) })
+}
+
+/** 校验单个标签条目（Rust / localStorage 两侧共用同一形状） */
+function isTagDef(t: { name?: unknown; color?: unknown }): t is TagDef {
+  return typeof t.name === 'string' && t.name !== '' &&
+    typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color)
 }
 
 /** 从 Rust 侧加载注册表（解决 dev/release 不同 origin 导致 localStorage 隔离的问题）*/
 export async function syncTagRegistryFromRust(): Promise<void> {
   try {
-    const tags = await invoke<TagDef[]>('get_tag_registry')
-    if (!Array.isArray(tags) || tags.length === 0) return
-    // Rust 文件里有数据才覆盖（首次启动 release 时把 localStorage 的旧数据迁移过来）
+    const remote = await invoke<unknown>('get_tag_registry')
+    const rustTags = Array.isArray(remote)
+      ? (remote as Array<{ name?: unknown; color?: unknown }>).filter(isTagDef)
+      : []
     const local = loadTagRegistry()
-    if (local.length > 0 && tags.length === 0) return
-    _tagRegistryCache = tags.filter((t): t is TagDef =>
-      typeof t.name === 'string' && t.name !== '' &&
-      typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color))
-    // 同步写回 localStorage，让本 session 的同步读取也能命中
-    localStorage.setItem(TAG_REGISTRY_KEY, JSON.stringify(_tagRegistryCache))
+    // 双向合并：Rust 文件与本地 localStorage 各自独有的标签都要保住——
+    // 直接用一侧覆盖另一侧会静默丢标签
+    const merged = [...rustTags]
+    for (const lt of local) {
+      if (!merged.some((rt) => rt.name === lt.name)) merged.push(lt)
+    }
+    const changed = merged.length !== rustTags.length
+    _tagRegistryCache = merged
+    localStorage.setItem(TAG_REGISTRY_KEY, JSON.stringify(merged))
+    if (changed) {
+      // 本地独有标签回写 Rust 文件，完成首次 release 启动的迁移
+      void invoke('set_tag_registry', { tags: merged })
+        .catch((err: unknown) => { console.warn('[clio] migrate tag registry failed:', err) })
+    }
   } catch { /* 静默：dev 模式或 Rust 命令注册前均可能失败 */ }
 }
 

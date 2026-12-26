@@ -245,7 +245,8 @@ fn strip_interrupt_wrapper(s: &str) -> String {
 fn is_interrupt_notice(s: &str) -> bool {
     let s = s.trim();
     // 以 "[" 开头、以 "]" 结尾（单行通知格式）
-    s.starts_with('[') && s.ends_with(']')
+    s.starts_with('[')
+        && s.ends_with(']')
         && (s.contains("interrompu") || s.contains("interrupted") || s.contains("interrupt"))
 }
 
@@ -259,7 +260,11 @@ fn extract_content_and_tools(
     let mut tool_calls = Vec::new();
     let mut tool_results = Vec::new();
     match content {
-        serde_json::Value::String(s) => (escape_markers(&strip_interrupt_wrapper(s)), tool_calls, tool_results),
+        serde_json::Value::String(s) => (
+            escape_markers(&strip_interrupt_wrapper(s)),
+            tool_calls,
+            tool_results,
+        ),
         serde_json::Value::Array(arr) => {
             let mut out = String::new();
             for item in arr {
@@ -449,15 +454,20 @@ fn parse_messages(
                 }
             }
             // 带 toolUseResult.agentId 的行 = 一次子代理调用结束；调用树靠它把
-            // agent-<agentId>.jsonl 挂到对应的那次工具调用下
-            if let Some(agent_id) = entry
-                .tool_use_result
-                .as_ref()
-                .and_then(|v| v.get("agentId"))
-                .and_then(|v| v.as_str())
-            {
-                if !agent_id.is_empty() {
-                    extra.insert("agentId".to_string(), serde_json::json!(agent_id));
+            // agent-<agentId>.jsonl 挂到对应的那次工具调用下。
+            // 同时记录 toolUseResult 自带的 toolUseId：并行工具调用时一行会有多个
+            // tool_result，只有这个 id 对应的才是该子代理自己的结果，
+            // 不能把 agentId 广播给整行的所有结果（会导致子树重复挂载）
+            if let Some(tur) = entry.tool_use_result.as_ref() {
+                if let Some(agent_id) = tur.get("agentId").and_then(|v| v.as_str()) {
+                    if !agent_id.is_empty() {
+                        extra.insert("agentId".to_string(), serde_json::json!(agent_id));
+                    }
+                }
+                if let Some(tuid) = tur.get("toolUseId").and_then(|v| v.as_str()) {
+                    if !tuid.is_empty() {
+                        extra.insert("agentToolUseId".to_string(), serde_json::json!(tuid));
+                    }
                 }
             }
 
@@ -930,24 +940,47 @@ impl SessionStore for ClaudeAdapter {
             if agent_id.is_empty() {
                 continue;
             }
-            // 一条 tool_result 行可能带多个并行子代理结果，逐个建链（不能只取第一个）
-            for r in &m.tool_results {
-                if r.tool_use_id.is_empty() {
-                    continue;
+            // 精确配对：toolUseResult 自带 toolUseId 时只挂这一次调用；
+            // 缺失时若该行只有一个 tool_result 也能安全配对。
+            // 并行多结果且无 toolUseId 时宁可不建链（重复挂载比缺一挂更伤统计），
+            // 由 links 去重兜底
+            let pair_tuid: Option<&str> = m
+                .extra
+                .get("agentToolUseId")
+                .and_then(|v| v.as_str())
+                .filter(|t| !t.is_empty());
+            match pair_tuid {
+                Some(tuid) => {
+                    if !links.iter().any(|(a, t)| a == agent_id && t == tuid) {
+                        links.push((agent_id.to_string(), tuid.to_string()));
+                    }
                 }
-                if !links
-                    .iter()
-                    .any(|(a, t)| a == agent_id && t == &r.tool_use_id)
-                {
-                    links.push((agent_id.to_string(), r.tool_use_id.clone()));
+                None => {
+                    let non_empty: Vec<&str> = m
+                        .tool_results
+                        .iter()
+                        .map(|r| r.tool_use_id.as_str())
+                        .filter(|t| !t.is_empty())
+                        .collect();
+                    if non_empty.len() == 1 {
+                        let tuid = non_empty[0];
+                        if !links.iter().any(|(a, t)| a == agent_id && t == tuid) {
+                            links.push((agent_id.to_string(), tuid.to_string()));
+                        }
+                    }
                 }
             }
         }
 
         if let Some(dir) = path.parent().map(|p| p.to_path_buf()) {
+            // 子代理消息用独立预算（最多 limit 条），避免父窗口已满时整体跳过
+            const AGENT_MSG_CAP: usize = 10_000;
+            let agent_cap = limit.min(AGENT_MSG_CAP);
+            let mut agent_total: usize = 0;
+            let mut truncated_agents = false;
             for (agent_id, tool_use_id) in links {
-                // 总量封顶：子代理消息不突破 limit（调用树靠它限制内存）
-                if window.len() >= limit {
+                if agent_total >= agent_cap {
+                    truncated_agents = true;
                     break;
                 }
                 let Some(agent_path) = agent_file_path(&dir, native_id, &agent_id) else {
@@ -961,13 +994,26 @@ impl SessionStore for ClaudeAdapter {
                     continue;
                 };
                 for mut m in agent_msgs {
-                    if window.len() >= limit {
+                    if agent_total >= agent_cap {
+                        truncated_agents = true;
                         break;
                     }
                     m.sidechain = true;
                     m.parent_tool_use_id = Some(tool_use_id.clone());
                     window.push(m);
+                    agent_total += 1;
                 }
+            }
+            if truncated_agents {
+                // 前端可通过 has_more 感知截断，调用树界面可据此显示提示
+                // （此处复用 has_more 语义；未来可单独加 truncated_agents 字段）
+                return Ok(MessagePage {
+                    messages: window,
+                    cursor: None,
+                    has_more: true,
+                    total_count: Some(total),
+                    offset: Some(start),
+                });
             }
         }
 
@@ -1223,81 +1269,84 @@ fn with_messages_cached<R>(
     session_id: &str,
     f: impl FnOnce(&[Message]) -> R,
 ) -> Result<R> {
-        let meta =
-            std::fs::metadata(path).with_context(|| format!("metadata {}", path.display()))?;
-        let size = meta.len();
-        let modified_ms = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
+    let meta = std::fs::metadata(path).with_context(|| format!("metadata {}", path.display()))?;
+    let size = meta.len();
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
 
-        // ── 锁外读取候选指纹（避免持锁期间做磁盘随机读，串行化并发请求）──
-        // 先从缓存里读出 consumed，再在锁外算指纹，然后重新加锁决策。
-        let (maybe_consumed, cached_fp, cached_modified) = {
-            let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(e) = guard.iter().find(|c| c.path == path) {
-                (Some(e.consumed), e.fingerprint, e.modified_ms)
-            } else {
-                (None, 0, 0)
-            }
+    // ── 锁外读取候选指纹（避免持锁期间做磁盘随机读，串行化并发请求）──
+    // 先从缓存里读出 consumed，再在锁外算指纹，然后重新加锁决策。
+    let (maybe_consumed, cached_fp, cached_modified) = {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = guard.iter().find(|c| c.path == path) {
+            (Some(e.consumed), e.fingerprint, e.modified_ms)
+        } else {
+            (None, 0, 0)
+        }
+    };
+
+    // 在锁外计算指纹（磁盘 I/O）
+    let pre_fp = maybe_consumed.and_then(|c| fingerprint(path, c));
+
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(idx) = cache.iter().position(|c| c.path == path) {
+        let consumed = cache[idx].consumed;
+        // 若锁外算出的 consumed 与当前缓存一致，直接复用；否则重算
+        let fp = if maybe_consumed == Some(consumed) {
+            pre_fp
+        } else {
+            fingerprint(path, consumed)
         };
-
-        // 在锁外计算指纹（磁盘 I/O）
-        let pre_fp = maybe_consumed.and_then(|c| fingerprint(path, c));
-
-        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(idx) = cache.iter().position(|c| c.path == path) {
-            let consumed = cache[idx].consumed;
-            // 若锁外算出的 consumed 与当前缓存一致，直接复用；否则重算
-            let fp = if maybe_consumed == Some(consumed) { pre_fp } else { fingerprint(path, consumed) };
-            let reusable = size >= consumed
-                && modified_ms >= cached_modified
-                && fp.is_some()
-                && fp == Some(cached_fp);
-            let _ = cached_fp; // suppress unused warning
-            if reusable {
-                if size > consumed {
-                    let (lines, valid) = read_tail_lines(path, consumed)?;
-                    if valid > 0 {
-                        let entry = &mut cache[idx];
-                        let base = entry.messages.len();
-                        let mut seen = std::mem::take(&mut entry.seen_api_ids);
-                        let mut fresh = parse_messages(&lines, session_id, base, &mut seen);
-                        entry.messages.append(&mut fresh);
-                        entry.seen_api_ids = seen;
-                        entry.consumed += valid as u64;
-                    }
+        let reusable = size >= consumed
+            && modified_ms >= cached_modified
+            && fp.is_some()
+            && fp == Some(cached_fp);
+        let _ = cached_fp; // suppress unused warning
+        if reusable {
+            if size > consumed {
+                let (lines, valid) = read_tail_lines(path, consumed)?;
+                if valid > 0 {
                     let entry = &mut cache[idx];
-                    entry.modified_ms = modified_ms;
-                    entry.fingerprint = fingerprint(path, entry.consumed).unwrap_or(0);
+                    let base = entry.messages.len();
+                    let mut seen = std::mem::take(&mut entry.seen_api_ids);
+                    let mut fresh = parse_messages(&lines, session_id, base, &mut seen);
+                    entry.messages.append(&mut fresh);
+                    entry.seen_api_ids = seen;
+                    entry.consumed += valid as u64;
                 }
-                let out = f(&cache[idx].messages);
-                let item = cache.remove(idx);
-                cache.push(item); // LRU：最近使用的挪到末尾
-                return Ok(out);
+                let entry = &mut cache[idx];
+                entry.modified_ms = modified_ms;
+                entry.fingerprint = fingerprint(path, entry.consumed).unwrap_or(0);
             }
-            cache.remove(idx);
+            let out = f(&cache[idx].messages);
+            let item = cache.remove(idx);
+            cache.push(item); // LRU：最近使用的挪到末尾
+            return Ok(out);
         }
-
-        let (lines, valid) = read_tail_lines(path, 0)?;
-        let mut seen = HashSet::new();
-        let messages = parse_messages(&lines, session_id, 0, &mut seen);
-        let out = f(&messages);
-        cache.push(CachedMessages {
-            path: path.to_path_buf(),
-            modified_ms,
-            consumed: valid as u64,
-            fingerprint: fingerprint(path, valid as u64).unwrap_or(0),
-            messages,
-            seen_api_ids: seen,
-        });
-        while cache.len() > MESSAGE_CACHE_CAP {
-            cache.remove(0);
-        }
-        Ok(out)
+        cache.remove(idx);
     }
+
+    let (lines, valid) = read_tail_lines(path, 0)?;
+    let mut seen = HashSet::new();
+    let messages = parse_messages(&lines, session_id, 0, &mut seen);
+    let out = f(&messages);
+    cache.push(CachedMessages {
+        path: path.to_path_buf(),
+        modified_ms,
+        consumed: valid as u64,
+        fingerprint: fingerprint(path, valid as u64).unwrap_or(0),
+        messages,
+        seen_api_ids: seen,
+    });
+    while cache.len() > MESSAGE_CACHE_CAP {
+        cache.remove(0);
+    }
+    Ok(out)
+}
 
 impl ClaudeAdapter {
     /// 摘要缓存：会话列表每 3 秒刷新一次，命中缓存时只做 stat，不重解析整份 JSONL。
@@ -1410,8 +1459,10 @@ impl ClaudeAdapter {
             }
         }
 
-        let (archived, tags, custom_title, pinned) =
-            self.read_sidecar_meta(path).await.unwrap_or((false, vec![], None, false));
+        let (archived, tags, custom_title, pinned) = self
+            .read_sidecar_meta(path)
+            .await
+            .unwrap_or((false, vec![], None, false));
 
         let mut extra = HashMap::new();
         if let Some(branch) = &git_branch {
@@ -1559,7 +1610,11 @@ mod tests {
         ];
         let mut seen = HashSet::new();
         let msgs = parse_messages(&lines, "s", 0, &mut seen);
-        assert_eq!(msgs.len(), 2, "两行都是真实内容，不能按 message.id 去重丢消息");
+        assert_eq!(
+            msgs.len(),
+            2,
+            "两行都是真实内容，不能按 message.id 去重丢消息"
+        );
         let with_usage = msgs
             .iter()
             .filter(|m| m.extra.contains_key("tokenUsage"))
@@ -1691,10 +1746,7 @@ mod tests {
     /// 未配对 / 裸 ⟪ 不再被整段剥离
     #[test]
     fn strip_markers_keeps_unpaired_and_bare_markers() {
-        assert_eq!(
-            scan_content("a⟪b 文本⟪/tool⟫c", false),
-            "a⟪b 文本⟪/tool⟫c"
-        );
+        assert_eq!(scan_content("a⟪b 文本⟪/tool⟫c", false), "a⟪b 文本⟪/tool⟫c");
         assert_eq!(scan_content("a⟪tool:Bash⟫x", false), "a⟪tool:Bash⟫x");
     }
 
@@ -1734,7 +1786,10 @@ mod tests {
         let text = String::from_utf8_lossy(&out);
         assert_eq!(text.matches(new).count(), 2, "两种空白写法都要替换");
         assert!(text.contains("\"sessionId\":\"other\""), "别的 id 不能动");
-        assert!(out.windows(2).any(|w| w == [0xff, 0xfe]), "非法字节必须保留");
+        assert!(
+            out.windows(2).any(|w| w == [0xff, 0xfe]),
+            "非法字节必须保留"
+        );
     }
 
     /// 指纹：中间被原地重写（大小不变）也要失效
@@ -1761,7 +1816,9 @@ mod tests {
         std::fs::create_dir_all(dir.join("sid-1").join("subagents")).expect("mkdir");
         std::fs::write(dir.join("agent-flat1.jsonl"), "{}").expect("write");
         std::fs::write(
-            dir.join("sid-1").join("subagents").join("agent-nested1.jsonl"),
+            dir.join("sid-1")
+                .join("subagents")
+                .join("agent-nested1.jsonl"),
             "{}",
         )
         .expect("write");
@@ -1772,7 +1829,11 @@ mod tests {
         );
         assert_eq!(
             agent_file_path(&dir, "sid-1", "nested1"),
-            Some(dir.join("sid-1").join("subagents").join("agent-nested1.jsonl"))
+            Some(
+                dir.join("sid-1")
+                    .join("subagents")
+                    .join("agent-nested1.jsonl")
+            )
         );
         assert_eq!(agent_file_path(&dir, "sid-1", "missing"), None);
         // 目录穿越必须被拒

@@ -35,8 +35,7 @@ impl Storage for LocalStorage {
         if let Err(e) = std::fs::rename(&tmp, path) {
             // rename 失败时不要把临时文件留在目标目录里（fork 会写到 ~/.claude/projects）
             let _ = std::fs::remove_file(&tmp);
-            return Err(anyhow::Error::new(e)
-                .context(format!("rename tmp → {}", path.display())));
+            return Err(anyhow::Error::new(e).context(format!("rename tmp → {}", path.display())));
         }
         Ok(())
     }

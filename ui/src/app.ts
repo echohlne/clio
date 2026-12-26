@@ -282,7 +282,9 @@ function buildSessionItem(s: SessionSummaryDto, snippetMap?: Map<string, SearchS
       ${(s.tags ?? []).map((t) => `<span class="session-tag" style="${tagColor(t)}" data-tag="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join('')}
     </div>
   `
-  li.addEventListener('click', () => {
+  li.addEventListener('click', (e) => {
+    // 标签 chip 有自己的委托处理（切换标签过滤）；点击 chip 不能顺带打开会话
+    if ((e.target as HTMLElement).closest('[data-tag]') !== null) return
     pendingJump = hit !== undefined ? { sessionId: s.sessionId, uuid: hit.messageId } : null
     void selectSession(s)
   })
@@ -377,13 +379,12 @@ async function loadSessions(): Promise<void> {
 
     // 无条件尝试拉新消息：lastModified 信号不可靠（SDK 读文件时间戳滞后），
     // reloadCurrentSession 本身很轻（一次 IPC，无新消息立即返回空页），每3秒直接查最稳。
+    // 用户上滚（stickToBottom=false）时也拉：reloadCurrentSession 里对非贴底
+    // 分支只累计 unreadCount、不动滚动位置——否则未读计数永远为 0（3.1）
     if (selectedId !== null) {
       const updated = list.find((s) => s.sessionId === selectedId)
       if (updated !== undefined) {
-        // 用户未向上滚动时才自动重载（避免打断历史浏览）
-        if (stickToBottom) {
-          void reloadCurrentSession(updated)
-        }
+        void reloadCurrentSession(updated)
       }
     }
   } catch {
@@ -928,7 +929,7 @@ document.getElementById('ctx-archive')?.addEventListener('click', () => {
     const shouldArchive = !ctxTarget.archived
     void invoke('archive_session', { sessionId: ctxTarget.sessionId, archived: shouldArchive }).then(() => {
       void loadSessions()
-    })
+    }).catch((err: unknown) => { showToast(String(err), 'error') })
   }
   hideCtxMenu()
 })
@@ -940,7 +941,7 @@ document.getElementById('ctx-pin')?.addEventListener('click', () => {
   const shouldPin = !target.pinned
   void invoke('pin_session', { sessionId: target.sessionId, pinned: shouldPin }).then(() => {
     void loadSessions()
-  })
+  }).catch((err: unknown) => { showToast(String(err), 'error') })
 })
 
 // ── 导出为 HTML ────────────────────────────────────────────────────────────
@@ -1394,49 +1395,53 @@ window.addEventListener('DOMContentLoaded', () => {
     // 当焦点在输入框时不响应列表导航
     if (document.activeElement instanceof HTMLInputElement ||
         document.activeElement instanceof HTMLTextAreaElement) return
+    // 修饰键组合（Ctrl/Alt/Meta + 字母等）留给系统/浏览器处理；
+    // 只拦截无修饰或仅 Ctrl 配合 Home/End
+    if (e.altKey || e.metaKey) return
 
-    const items = Array.from(sessionList.querySelectorAll<HTMLElement>('.session-item'))
-    if (items.length === 0) return
+    const key = e.key
 
-    const curIdx = items.findIndex((el) => el.dataset['sid'] === selectedId)
+    // 方向键 / Home / End：只在焦点位于会话列表内部（或 body/null）时生效，
+    // 否则会劫持 select 下拉、button 等原生键盘交互
+    if (key === 'ArrowDown' || key === 'ArrowUp' ||
+        (key === 'Home' && e.ctrlKey) || (key === 'End' && e.ctrlKey)) {
+      const focusInList = sessionList.contains(document.activeElement) ||
+        document.activeElement === document.body ||
+        document.activeElement === null
+      if (!focusInList) return
 
-    if (e.key === 'ArrowDown') {
+      const items = Array.from(sessionList.querySelectorAll<HTMLElement>('.session-item'))
+      if (items.length === 0) return
+      const curIdx = items.findIndex((el) => el.dataset['sid'] === selectedId)
+
+      let target: HTMLElement | undefined
+      if (key === 'ArrowDown') {
+        target = curIdx < items.length - 1 ? items[curIdx + 1] : items[0]
+      } else if (key === 'ArrowUp') {
+        target = curIdx > 0 ? items[curIdx - 1] : items[items.length - 1]
+      } else if (key === 'Home') {
+        target = items[0]
+      } else {
+        target = items[items.length - 1]
+      }
       e.preventDefault()
-      const next = curIdx < items.length - 1 ? items[curIdx + 1] : items[0]
-      next?.scrollIntoView({ block: 'nearest' })
-      const sid = next?.dataset['sid']
+      target?.scrollIntoView({ block: 'nearest' })
+      const sid = target?.dataset['sid']
       if (sid) {
         const s = lastSessions.find((x) => x.sessionId === sid)
         if (s) void selectSession(s)
       }
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      const prev = curIdx > 0 ? items[curIdx - 1] : items[items.length - 1]
-      prev?.scrollIntoView({ block: 'nearest' })
-      const sid = prev?.dataset['sid']
-      if (sid) {
-        const s = lastSessions.find((x) => x.sessionId === sid)
-        if (s) void selectSession(s)
-      }
-    } else if (e.key === 'Home' && e.ctrlKey) {
-      e.preventDefault()
-      const first = items[0]
-      first?.scrollIntoView({ block: 'nearest' })
-      const sid = first?.dataset['sid']
-      if (sid) {
-        const s = lastSessions.find((x) => x.sessionId === sid)
-        if (s) void selectSession(s)
-      }
-    } else if (e.key === 'End' && e.ctrlKey) {
-      e.preventDefault()
-      const last = items[items.length - 1]
-      last?.scrollIntoView({ block: 'nearest' })
-      const sid = last?.dataset['sid']
-      if (sid) {
-        const s = lastSessions.find((x) => x.sessionId === sid)
-        if (s) void selectSession(s)
-      }
-    } else if (e.key === 'Backspace' && activeTabId !== null) {
+      return
+    }
+
+    // Backspace 关标签：只在焦点位于标签栏区域（或 body/null）时生效
+    if (key === 'Backspace' && activeTabId !== null) {
+      const tabBar = document.getElementById('tab-bar')
+      const focusInTabBar = tabBar !== null &&
+        (tabBar.contains(document.activeElement) ||
+         document.activeElement === document.body ||
+         document.activeElement === null)
+      if (!focusInTabBar) return
       e.preventDefault()
       removeTab(activeTabId)
     }
@@ -1576,6 +1581,12 @@ function removeTab(sessionId: string): void {
       headerTitle.textContent = t('select_session')
       headerTitle.style.color = 'var(--text-dim)'
       headerCwd.textContent = ''
+      headerCwd.title = ''
+      // 收尾：隐藏视图切换条、清空 meta 胶囊、重置调用树面板
+      viewModeBar?.classList.remove('visible')
+      const metaEl = document.getElementById('session-header-meta')
+      if (metaEl !== null) metaEl.innerHTML = ''
+      switchRightPane('messages')
     }
   }
   renderTabBar()
@@ -1885,17 +1896,21 @@ document.getElementById('sh-btn-cwd')?.addEventListener('click', () => {
 
 // ── 全文搜索（侧栏，合并自 T3.2 全局搜索）────────────────────────────────────
 
+/** 递增的搜索序号：慢查询响应回来时序号已落后则丢弃，防止旧结果覆盖新结果 */
+let searchSeq = 0
+
 /** 侧栏全文搜索：调用 search_messages，按 sessionId 分组，渲染匹配会话 */
 async function searchFullText(query: string): Promise<void> {
   const q = query.trim()
   if (q === '') { searchActive = false; lastListSig = ''; void loadSessions(); return }
   searchActive = true
+  const mySeq = ++searchSeq
   sessionList.innerHTML = `<li class="session-empty">${t('searching')}</li>`
   try {
     const { hits } = await invoke<{ hits: Array<{ messageId: string; sessionId: string; snippet: string }> }>(
       'search_messages', { query: q, limit: 50 }
     )
-    // 按 sessionId 去重，保留首条命中（片段来自解析后的正文，不再是原始 JSON 行）
+    if (mySeq !== searchSeq) return
     const snippetMap = new Map<string, SearchSnippet>()
     for (const h of hits) {
       if (!snippetMap.has(h.sessionId)) {
@@ -1907,22 +1922,22 @@ async function searchFullText(query: string): Promise<void> {
       sessionCount.textContent = '0'
       return
     }
-    // 解析会话：先查缓存，再 fallback get_session
-    const sessions: SessionSummaryDto[] = []
-    for (const sid of snippetMap.keys()) {
-      const cached = lastSessions.find((s) => s.sessionId === sid)
-      if (cached !== undefined) {
-        sessions.push(cached)
-      } else {
+    const sids = Array.from(snippetMap.keys())
+    const results = await Promise.all(
+      sids.map(async (sid) => {
+        const cached = lastSessions.find((s) => s.sessionId === sid)
+        if (cached !== undefined) return cached
         try {
-          const s = await invoke<SessionSummaryDto>('get_session', { sessionId: sid })
-          sessions.push(s)
-        } catch { /* session gone */ }
-      }
-    }
+          return await invoke<SessionSummaryDto>('get_session', { sessionId: sid })
+        } catch { return null }
+      })
+    )
+    if (mySeq !== searchSeq) return
+    const sessions = results.filter((s): s is SessionSummaryDto => s !== null)
     renderSessions(sessions, snippetMap)
     sessionCount.textContent = String(sessions.length)
   } catch {
+    if (mySeq !== searchSeq) return
     sessionList.innerHTML = `<li class="session-empty">${t('search_failed')}</li>`
   }
 }

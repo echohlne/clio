@@ -1311,6 +1311,20 @@
     }
     .tool-badge.has-path { cursor: pointer; }
     .tool-badge.path-copied { border-color: var(--green); color: var(--green); }
+    .tool-badge-copy-btn {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 0 4px;
+      border-radius: 4px;
+      font-size: 0.69rem;
+      opacity: 0.45;
+      cursor: copy;
+      user-select: none;
+    }
+    .tool-badge-copy-btn:hover {
+      opacity: 1;
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+    }
     .tool-badge.expandable:hover {
       background: color-mix(in srgb, var(--accent) 13%, transparent);
       color: var(--text-muted);
