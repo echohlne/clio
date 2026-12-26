@@ -326,7 +326,11 @@ async fn write_sidecar_field(
         obj.insert(field.to_string(), value);
     }
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        state
+            .storage
+            .create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     let content = serde_json::to_vec_pretty(&obj).map_err(|e| e.to_string())?;
     state
@@ -359,7 +363,14 @@ pub async fn fork_session(
 
 // ── 标签注册表（持久化到文件，不依赖 WebView localStorage origin）────────────
 
+/// 注册表新位置：应用自身数据目录（app_data_dir），
+/// 不再把应用状态写进 Claude Code 的数据目录（N-13①）
 fn tag_registry_path(storage: &Arc<dyn Storage>) -> std::path::PathBuf {
+    storage.app_data_dir("clio").join("tag-registry.json")
+}
+
+/// 旧位置（v0.3.x 之前写到 ~/.claude/projects/）：只读迁移用
+fn tag_registry_legacy_path(storage: &Arc<dyn Storage>) -> std::path::PathBuf {
     storage
         .home_dir()
         .join(".claude")
@@ -389,7 +400,11 @@ pub async fn set_tag_registry(
 ) -> Result<serde_json::Value, String> {
     let path = tag_registry_path(&state.storage);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        state
+            .storage
+            .create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
     }
     let bytes = serde_json::to_vec_pretty(&tags).map_err(|e| e.to_string())?;
     state
@@ -419,12 +434,12 @@ fn claude_path_file(storage: &Arc<dyn Storage>) -> std::path::PathBuf {
 
 /// 探测本机 claude 可执行文件：优先用户手动指定，其次 PATH/常见安装位置
 #[tauri::command]
-pub fn claude_get_path(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    // 1. 用户手动指定的路径
+pub async fn claude_get_path(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    // 1. 用户手动指定的路径（通过 storage 读，不直接用 std::fs）
     let stored = claude_path_file(&state.storage);
-    if stored.exists() {
-        if let Ok(p) = std::fs::read_to_string(&stored) {
-            let p = p.trim().to_string();
+    if state.storage.exists(&stored).await {
+        if let Ok(bytes) = state.storage.read_file(&stored).await {
+            let p = String::from_utf8_lossy(&bytes).trim().to_string();
             if !p.is_empty() && std::path::Path::new(&p).exists() {
                 return Ok(Some(p));
             }
@@ -432,8 +447,19 @@ pub fn claude_get_path(state: State<'_, AppState>) -> Result<Option<String>, Str
     }
 
     // 2. PATH 上的 claude（Windows: where；Unix: which）
+    // process::Command 的子进程调用是同步的，但很快（只是路径查询），
+    // 且没有 async API；用 spawn_blocking 让它不阻塞 tokio worker
     let finder = if cfg!(windows) { "where" } else { "which" };
-    if let Ok(out) = std::process::Command::new(finder).arg("claude").output() {
+    let found = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(finder)
+            .arg("claude")
+            .output()
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some(out) = found {
         if out.status.success() {
             let s = String::from_utf8_lossy(&out.stdout);
             if let Some(first) = s.lines().map(str::trim).find(|l| !l.is_empty()) {
@@ -479,7 +505,7 @@ pub fn claude_get_path(state: State<'_, AppState>) -> Result<Option<String>, Str
 
 /// 保存/清除用户手动指定的 claude 路径（空字符串 = 清除，恢复自动探测）
 #[tauri::command]
-pub fn claude_set_path(
+pub async fn claude_set_path(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<serde_json::Value, String> {
@@ -489,9 +515,17 @@ pub fn claude_set_path(
     }
     let file = claude_path_file(&state.storage);
     if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        state
+            .storage
+            .create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
     }
-    std::fs::write(&file, &p).map_err(|e| e.to_string())?;
+    state
+        .storage
+        .write_file(&file, p.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "ok": true }))
 }
 

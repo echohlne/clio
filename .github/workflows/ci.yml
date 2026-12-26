@@ -8,7 +8,7 @@ on:
 
 jobs:
   frontend:
-    name: Frontend typecheck
+    name: Frontend typecheck + test
     runs-on: ubuntu-latest
     defaults:
       run:
