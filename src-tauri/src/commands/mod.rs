@@ -381,6 +381,19 @@ fn tag_registry_legacy_path(storage: &Arc<dyn Storage>) -> std::path::PathBuf {
 #[tauri::command]
 pub async fn get_tag_registry(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let path = tag_registry_path(&state.storage);
+    // 自动迁移：旧位置（~/.claude/projects/clio-tag-registry.json）→ 新位置（app_data_dir）
+    // 仅在新位置不存在且旧位置存在时执行一次；迁移后旧文件保留（Claude Code 不会被影响）
+    if !state.storage.exists(&path).await {
+        let legacy = tag_registry_legacy_path(&state.storage);
+        if state.storage.exists(&legacy).await {
+            if let Ok(bytes) = state.storage.read_file(&legacy).await {
+                if let Some(parent) = path.parent() {
+                    let _ = state.storage.create_dir_all(parent).await;
+                }
+                let _ = state.storage.write_file(&path, &bytes).await;
+            }
+        }
+    }
     if !state.storage.exists(&path).await {
         return Ok(serde_json::json!([]));
     }
