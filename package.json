@@ -1,0 +1,17 @@
+{
+  "name": "clio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地只读的编码会话可观测性工具：看清调用了什么工具、耗时多少、token 花在哪",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "clio": "src/server.mjs"
+  },
+  "scripts": {
+    "start": "node src/server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
