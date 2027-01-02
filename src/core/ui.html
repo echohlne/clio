@@ -8,7 +8,7 @@
 :root, [data-theme="dark"] {
   --bg: #0b0e14; --bg-grad: radial-gradient(1100px 520px at 12% -8%, rgba(109,124,255,.17), transparent 62%), radial-gradient(900px 460px at 96% -6%, rgba(52,208,165,.10), transparent 58%);
   --panel: #121722; --panel2: #182030; --line: #232c3d; --line2: #3b4861; --line-soft: #1b2231;
-  --text: #e7ecf4; --dim: #8a97ab; --hover: #1a2233; --sel: #1e2a44; --sunken: #0c1118; --gap: #2b3444;
+  --text: #e7ecf4; --dim: #a6b3c6; --hover: #1a2233; --sel: #1e2a44; --sunken: #0c1118; --gap: #2b3444;
   --note-bg: #221a0c; --note-line: #5a4520; --note-text: #f0d49a;
   --llm: #5b8cff; --tool: #34c27b; --read: #2aa39a; --err: #f2554d; --deny: #f5a524; --prompt: #b583ff; --sys: #6f7b8c;
   --tk-cr: #3b5b8c; --tk-cc: #7fb2ff; --tk-in: #c9d4e3; --tk-out: #ffb454; --cum-fill: rgba(91, 140, 255, .2);
@@ -164,8 +164,9 @@ tr.grp-row .grp-h { padding: 12px 10px 6px; }
 .act-col.on .act-bar i { background: linear-gradient(180deg, var(--tool), var(--accent-2)); opacity: 1; }
 .act-col span { height: 12px; margin-top: 4px; font: 10px var(--mono); color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; }
 .srcs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.copy { cursor: copy; border-bottom: 1px dashed transparent; transition: color .12s, border-color .12s; }
-.copy:hover { color: var(--text); border-bottom-color: var(--accent); }
+/* 可复制文本不画下划线：已经有复制小图标当提示，再加一条虚线看起来像链接 */
+.copy { cursor: copy; transition: color .12s; }
+.copy:hover { color: var(--text); }
 .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .copy .ic { margin-left: 4px; opacity: .55; vertical-align: -1.5px; transition: opacity .12s, color .12s; }
 .copy:hover .ic, .copy:focus-visible .ic { opacity: 1; color: var(--accent); }
@@ -225,7 +226,8 @@ header { background: color-mix(in srgb, var(--panel) 70%, transparent); box-shad
 .act-col.zero i { opacity: .2; }
 .act-col:hover i { opacity: 1; filter: brightness(1.08); }
 .act-col.on i { background: linear-gradient(180deg, color-mix(in srgb, var(--tool) 68%, #fff), var(--accent-2)); opacity: 1; }
-.act-col em { position: absolute; left: 50%; transform: translateX(-50%); top: -17px; font: 10px var(--mono); font-style: normal; color: var(--accent-ink); white-space: nowrap; pointer-events: none; }
+.act-col em { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--h) + 3px); font: 10.5px var(--mono); font-style: normal; color: color-mix(in srgb, var(--text) 82%, transparent); white-space: nowrap; pointer-events: none; }
+.act-col.peak em { color: var(--accent-ink); font-weight: 600; }
 .act-labels { display: flex; gap: 3px; margin-top: 5px; }
 .act-labels span { flex: 1; min-width: 0; height: 12px; font: 10px var(--mono); color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; }
 
@@ -310,6 +312,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const fmtTok = (n) => { n = num(n); return n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n)); };
+// 柱顶标注用的窄版：30 根柱每根只有三十几像素宽，带两位小数会互相压住
+const fmtTokShort = (n) => { n = num(n); return n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? Math.round(n / 1e6) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n)); };
 const fmtDur = (ms) => { if (ms == null) return '—'; ms = Math.max(0, ms); return ms < 1000 ? Math.round(ms) + 'ms' : ms < 60000 ? (ms / 1000).toFixed(1) + 's' : ms < 3600000 ? Math.floor(ms / 60000) + 'm' + Math.round((ms % 60000) / 1000) + 's' : (ms / 3600000).toFixed(1) + 'h'; };
 const fmtCost = (v) => (v == null ? '—' : '$' + (v >= 100 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4)));
 const fmtTime = (ts) => { if (!ts) return '—'; const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
@@ -436,8 +440,8 @@ function activityBlock() {
   const rd = state.day
     ? `已筛选 ${state.day}（再点一次取消）`
     : `按会话开始时刻归入当天 · 30 天合计 ${metricFmt(total)} · 峰值 ${peak.label} ${metricFmt(metricVal(peak))}`;
-  // 会话数是整数，每根柱都标出个数；token 量级大，只标峰值那一根，免得挤成一团
-  const barLabel = (b) => (state.metric === 'n' ? (b.n ? String(b.n) : '') : b === peak ? metricFmt(metricVal(b)) : '');
+  // 每根非零柱都标数值：会话数是整数直接标；token 用窄版格式，精确值在悬停与右上角说明里
+  const barLabel = (b) => { const v = metricVal(b); return v ? (state.metric === 'n' ? String(b.n) : fmtTokShort(v)) : ''; };
   return `<div class="sec">
     <div class="sec-h"><b>近 30 天活动</b>
       ${METRICS.map(([k, l]) => `<button class="tab${state.metric === k ? ' on' : ''}" data-metric="${k}">${l}</button>`).join('')}
