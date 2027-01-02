@@ -180,6 +180,68 @@ export async function load(entry) {
   };
 }
 
+// ── 内容搜索 ────────────────────────────────────────────────────────────────
+// 逐行扫原文（主文件 + 子代理文件）。整行先做一次便宜的预筛，只解析命中的那几行；
+// 片段取自可读文本（提问 / 回答 / 工具入参 / 工具结果），不是原始 JSON 行。
+const MAX_HITS = 5;
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const tooBig = (line) => line.length > 200000; // 单行超过 200KB 的是记账快照，不是对话内容
+
+// 一行里能当正文读的部分，以及它属于谁
+function readable(o) {
+  const c = o?.message?.content;
+  if (typeof c === 'string') return { role: o.type === 'user' ? '提问' : '内容', text: c };
+  if (!Array.isArray(c)) return null;
+  const parts = [];
+  let role = null;
+  for (const b of c) {
+    if (!b) continue;
+    if (b.type === 'text') { parts.push(String(b.text ?? '')); role = role || (o.type === 'user' ? '提问' : '回答'); }
+    else if (b.type === 'thinking') { parts.push(String(b.thinking ?? '')); role = role || '思考'; }
+    else if (b.type === 'tool_use') { parts.push(`[${b.name}] ${JSON.stringify(b.input ?? null)}`); role = role || '工具入参'; }
+    else if (b.type === 'tool_result') { parts.push(resultText(b.content)); role = role || '工具结果'; }
+  }
+  return parts.length ? { role, text: parts.join('\n') } : null;
+}
+
+export async function search(entry, q) {
+  const needle = String(q);
+  if (needle.length < 2) return { total: 0, hits: [] };
+  const re = new RegExp(reEsc(needle), 'i');
+  // 有些行把 < > " 存成了 \u003c 之类的转义，原样搜会漏；多备一个转义写法
+  const alt = needle.replace(/[<>"]/g, (c) => (c === '"' ? '\\"' : `\\u00${c.charCodeAt(0).toString(16)}`));
+  const reAlt = alt === needle ? null : new RegExp(reEsc(alt), 'i');
+  const hits = [];
+  let total = 0;
+  for (const file of [entry.file, ...subPaths(entry.file).map((s) => s.file)]) {
+    let stream;
+    try { stream = fs.createReadStream(file, { encoding: 'utf8' }); } catch { continue; }
+    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    try {
+      for await (const line of rl) {
+        if (!re.test(line) && !(reAlt && reAlt.test(line))) continue;
+        if (tooBig(line)) continue;
+        let o;
+        try { o = JSON.parse(line); } catch { continue; }
+        if (o.type !== 'user' && o.type !== 'assistant') continue;
+        const r = readable(o);
+        if (!r) continue;
+        const m = re.exec(r.text);
+        if (!m) continue; // 命中的是 JSON 外壳（键名、uuid 之类），不算正文命中
+        total++;
+        if (hits.length >= MAX_HITS) continue;
+        const s = Math.max(0, m.index - 60), e = Math.min(r.text.length, m.index + needle.length + 90);
+        hits.push({
+          role: r.role,
+          ts: o.timestamp ? Date.parse(o.timestamp) || null : null,
+          snippet: (s ? '…' : '') + r.text.slice(s, e).replace(/\s+/g, ' ').trim() + (e < r.text.length ? '…' : ''),
+        });
+      }
+    } finally { rl.close(); stream.destroy(); }
+  }
+  return { total, hits };
+}
+
 // ── 按需原文 ────────────────────────────────────────────────────────────────
 // 工具的入参与结果体积不可控（几十 KB 到几 MB），不进明细接口；点开时才扫这一个会话的文件。
 const RAW_CAP = 200000; // 单块字符上限，超出截断并标明

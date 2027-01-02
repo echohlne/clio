@@ -194,6 +194,13 @@ export function assembleSession(trace) {
   }
   const files = [...filesMap.values()].sort((a, b) => b.calls - a.calls || (b.added + b.removed) - (a.added + a.removed));
 
+  // 标题：优先用会话自带的标题；没有就拿第一条像样的提问。
+  // 有些会话的第一条「提问」只是个占位标签（例如探测模型身份用的 <identity>），拿它当标题等于没标题，
+  // 这时退到第一条助手文本——它至少说了这个会话在干什么。
+  const TAG_ONLY = /^\s*<[A-Za-z][\w:-]*>\s*$/;
+  const titlePrompt = prompts.find((x) => x.human && !TAG_ONLY.test(x.text)) || prompts.find((x) => !TAG_ONLY.test(x.text));
+  const titleAnswer = llmSpans.flatMap((s) => s.blocks || []).find((b) => b.type === 'text' && b.text && !TAG_ONLY.test(b.text));
+
   return {
     id: trace.id,
     source: trace.source,
@@ -207,7 +214,7 @@ export function assembleSession(trace) {
     summary: {
       id: trace.id,
       source: trace.source,
-      title: trace.meta.customTitle || trace.meta.title || short(prompts.find((x) => x.human)?.text || prompts[0]?.text || '(无标题)', 80),
+      title: trace.meta.customTitle || trace.meta.title || short(titlePrompt?.text || titleAnswer?.text || '(无标题)', 80),
       cwd: trace.meta.cwd || null, gitBranch: trace.meta.gitBranch || null, version: trace.meta.version || null,
       entrypoint: trace.meta.entrypoint || null, project: trace.meta.project || null,
       start: main.start, end: main.end, wallMs: main.end != null && main.start != null ? main.end - main.start : null,

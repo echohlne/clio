@@ -17,6 +17,10 @@ export function startServer({ providers, roots, port, host }) {
   // 列表只要摘要：指纹没变就直接复用，不解析也不组装；变了才重算这一个会话。索引只在内存里，不落盘。
   const index = new Map();
 
+  // 内容搜索要整库扫原文，代价随数据量线性增长，所以结果按查询词缓存；
+  // 只要有会话文件变了（列表接口重算过摘要），缓存就整体作废。
+  const searchCache = new Map();
+
   async function summarize(p, entry, key) {
     const fp = p.fingerprint ? p.fingerprint(entry) : null;
     const hit = fp == null ? null : index.get(key);
@@ -72,6 +76,7 @@ export function startServer({ providers, roots, port, host }) {
           }
         }
         for (const k of [...index.keys()]) if (!seen.has(k)) index.delete(k); // 会话文件没了就丢掉
+        if (reused !== sessions.length) searchCache.clear(); // 有会话重算过，说明文件变了
         sessions.sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
         return send(res, 200, JSON.stringify({
           root: roots.get(usable[0]?.id) ?? null,
@@ -82,6 +87,31 @@ export function startServer({ providers, roots, port, host }) {
           errors,
           sessions,
         }));
+      }
+      if (u.pathname === '/api/search') {
+        const q = (u.searchParams.get('q') || '').trim();
+        if (q.length < 2) return send(res, 400, JSON.stringify({ error: '查询词至少 2 个字符' }));
+        const t0 = Date.now();
+        const key = q.toLowerCase();
+        const hit = searchCache.get(key);
+        if (hit) return send(res, 200, JSON.stringify({ ...hit, ms: Date.now() - t0, cached: true }));
+        const results = [];
+        let total = 0;
+        for (const p of usable) {
+          if (!p.search) continue;
+          for (const e of entriesOf(p)) {
+            let r;
+            try { r = await p.search(e, q); } catch { continue; } // 单个会话读不了不影响整体
+            if (!r || !r.total) continue;
+            total += r.total;
+            results.push({ id: e.id, source: p.id, total: r.total, hits: r.hits });
+          }
+        }
+        results.sort((a, b) => b.total - a.total);
+        const payload = { q, total, sessions: results.length, results, ms: Date.now() - t0 };
+        searchCache.set(key, payload);
+        while (searchCache.size > 40) searchCache.delete(searchCache.keys().next().value);
+        return send(res, 200, JSON.stringify(payload));
       }
       if (u.pathname === '/api/session') {
         const hit = findEntry(u.searchParams.get('id'), u.searchParams.get('source'));

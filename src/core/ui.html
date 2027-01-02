@@ -71,7 +71,11 @@ td.r, th.r { text-align: right; }
 .files-wrap { max-height: 232px; overflow: auto; border-top: 1px solid var(--line); }
 table.files th { position: sticky; top: 0; background: var(--panel2); cursor: pointer; padding: 4px 10px; font-size: 12px; }
 table.files td { padding: 4px 10px; font-size: 12px; }
-td.fp { max-width: 460px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+td.fp { max-width: 460px; font-family: var(--mono); }
+.fp-in { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.fp-in .cp-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.copy.ic-only { flex: none; border-bottom: 0; }
+.copy.ic-only .ic { margin-left: 0; opacity: .7; }
 tr.frow:hover td { background: var(--hover); cursor: pointer; }
 .tab { padding: 2px 11px; border-radius: 999px; font-size: 12px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
 .tab:hover { border-color: var(--line2); }
@@ -92,10 +96,10 @@ tr.frow:hover td { background: var(--hover); cursor: pointer; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; align-items: start; }
 .wf { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-x: auto; box-shadow: var(--shadow-sm); }
 .wf-inner { min-width: 100%; position: relative; }
-.backdrop { position: absolute; top: 0; bottom: 0; left: 338px; right: 272px; pointer-events: none; }
+.backdrop { position: absolute; top: 0; bottom: 0; left: 338px; right: 310px; pointer-events: none; }
 .gapband { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--gap) 0 2px, transparent 2px 6px); opacity: .7; }
 .tlabel { position: absolute; top: 6px; font: 10px var(--mono); color: var(--dim); padding-left: 3px; white-space: nowrap; }
-.row, .lane { display: grid; grid-template-columns: 330px minmax(240px, 1fr) 78px 112px 74px; align-items: center; }
+.row, .lane { display: grid; grid-template-columns: 330px minmax(240px, 1fr) 78px 150px 74px; align-items: center; }
 .row { height: 23px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
 .row:hover { background: var(--hover); } .row.sel { background: var(--sel); }
 .lane { height: 30px; background: var(--panel2); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); font-weight: 600; }
@@ -117,7 +121,7 @@ tr.frow:hover td { background: var(--hover); cursor: pointer; }
 .lane > .lbl { background: var(--panel2); }
 .row > .cell, .lane > .cell { position: sticky; z-index: 2; background: var(--panel); }
 .lane > .cell { background: var(--panel2); }
-.row > .cell:nth-child(3), .lane > .cell:nth-child(3) { right: 186px; }
+.row > .cell:nth-child(3), .lane > .cell:nth-child(3) { right: 224px; }
 .row > .cell:nth-child(4), .lane > .cell:nth-child(4) { right: 74px; }
 .row > .cell:nth-child(5), .lane > .cell:nth-child(5) { right: 0; }
 .row:hover > .lbl, .row:hover > .cell { background: var(--hover); }
@@ -163,8 +167,124 @@ tr.grp-row .grp-h { padding: 12px 10px 6px; }
 .copy { cursor: copy; border-bottom: 1px dashed transparent; transition: color .12s, border-color .12s; }
 .copy:hover { color: var(--text); border-bottom-color: var(--accent); }
 .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.copy .ic { margin-left: 4px; opacity: .55; vertical-align: -1.5px; transition: opacity .12s, color .12s; }
+.copy:hover .ic, .copy:focus-visible .ic { opacity: 1; color: var(--accent); }
 .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 12px); padding: 7px 14px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; z-index: 20; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ── 仪表盘化升级层：玻璃质感、渐变锚点、层次化投影 ───────────────────────── */
+:root, [data-theme="dark"] {
+  --elev-1: 0 1px 2px rgba(0,0,0,.35);
+  --elev-2: 0 1px 2px rgba(0,0,0,.35), 0 12px 32px rgba(0,0,0,.32);
+  --elev-3: 0 2px 6px rgba(0,0,0,.4), 0 20px 48px rgba(0,0,0,.45);
+  --glass: color-mix(in srgb, var(--panel) 72%, transparent);
+  --glass-line: color-mix(in srgb, var(--line2) 55%, transparent);
+  --grad-accent: linear-gradient(135deg, var(--accent), var(--accent-2));
+  --grad-card: linear-gradient(180deg, color-mix(in srgb, var(--panel2) 94%, transparent), color-mix(in srgb, var(--panel) 92%, transparent));
+  --glow: color-mix(in srgb, var(--accent) 16%, transparent);
+  --radius-lg: 16px;
+}
+[data-theme="light"] {
+  --elev-1: 0 1px 2px rgba(16,24,40,.06);
+  --elev-2: 0 1px 2px rgba(16,24,40,.06), 0 12px 32px rgba(16,24,40,.09);
+  --elev-3: 0 2px 6px rgba(16,24,40,.08), 0 20px 48px rgba(16,24,40,.14);
+  --glass: color-mix(in srgb, var(--panel) 78%, transparent);
+  --glass-line: color-mix(in srgb, var(--line2) 45%, transparent);
+  --grad-card: linear-gradient(180deg, #ffffff, color-mix(in srgb, var(--panel2) 70%, #fff));
+  --glow: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+header { background: color-mix(in srgb, var(--panel) 70%, transparent); box-shadow: 0 1px 0 var(--line), 0 10px 30px rgba(0,0,0,.16); }
+.sec { background: var(--grad-card); border-color: var(--glass-line); border-radius: var(--radius-lg); box-shadow: var(--elev-2); }
+
+/* 汇总卡：玻璃底 + 渐变描边 + 右上柔光，主数字用渐变字做视觉锚点 */
+.card { background: var(--grad-card); border-color: var(--glass-line); border-radius: var(--radius-lg); padding: 13px 15px 14px; box-shadow: var(--elev-2); backdrop-filter: blur(14px); transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+.card:hover { transform: translateY(-2px); box-shadow: var(--elev-3); border-color: var(--line2); }
+.card::before { height: 3px; background: var(--grad-accent); }
+.card::after { content: ''; position: absolute; right: -46px; top: -46px; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle, var(--glow), transparent 68%); pointer-events: none; }
+.card .k { font-size: 11.5px; letter-spacing: .3px; }
+.card .v { font-size: 26px; letter-spacing: -.6px; margin: 4px 0 6px; }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .card .v { background: var(--grad-accent); -webkit-background-clip: text; background-clip: text; color: transparent; }
+}
+.meter { height: 5px; border-radius: 999px; background: var(--sunken); overflow: hidden; margin: 2px 0 6px; box-shadow: inset 0 0 0 1px var(--line-soft); }
+.meter i { display: block; height: 100%; border-radius: 999px; background: var(--grad-accent); }
+.card .kpis { margin-top: 2px; }
+
+/* 近 30 天活动：网格线 + 均值线 + 峰值标注，柱子带渐变与顶部高光 */
+.act-bars { display: block; height: auto; padding: 22px 12px 8px; }
+.act-plot { position: relative; display: flex; align-items: stretch; gap: 3px; height: 92px; }
+.act-grid i { position: absolute; left: 0; right: 0; height: 1px; background: var(--line-soft); }
+.act-grid i:nth-child(1) { bottom: 0; }
+.act-grid i:nth-child(2) { bottom: 50%; }
+.act-grid i:nth-child(3) { bottom: 100%; }
+.act-avg { position: absolute; left: 0; right: 0; bottom: calc(var(--f) * 100%); border-top: 1px dashed var(--line2); pointer-events: none; }
+.act-avg span { position: absolute; right: 0; top: -15px; font: 10px var(--mono); color: var(--dim); background: var(--panel); padding: 0 4px; border-radius: 3px; }
+.act-col { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; border-radius: 5px; transition: background .12s; }
+.act-col:hover { background: var(--hover); }
+.act-col i { display: block; width: 100%; height: var(--h); min-height: 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--llm) 68%, #fff), var(--accent)); border-radius: 4px 4px 0 0; opacity: .92; box-shadow: inset 0 1px 0 rgba(255,255,255,.28); transition: opacity .12s, filter .12s; }
+.act-col.zero i { opacity: .2; }
+.act-col:hover i { opacity: 1; filter: brightness(1.08); }
+.act-col.on i { background: linear-gradient(180deg, color-mix(in srgb, var(--tool) 68%, #fff), var(--accent-2)); opacity: 1; }
+.act-col em { position: absolute; left: 50%; transform: translateX(-50%); top: -17px; font: 10px var(--mono); font-style: normal; color: var(--accent-ink); white-space: nowrap; pointer-events: none; }
+.act-labels { display: flex; gap: 3px; margin-top: 5px; }
+.act-labels span { flex: 1; min-width: 0; height: 12px; font: 10px var(--mono); color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; }
+
+/* 列表卡片：左侧来源色条；卡片可能上百张，不加 backdrop-filter，只用渐变底 + 投影 */
+.scard { position: relative; background: var(--grad-card); border-color: var(--glass-line); box-shadow: var(--elev-1); padding-left: 16px; }
+.scard::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--src, var(--accent)); opacity: .85; }
+.scard.src-claude { --src: var(--accent); }
+.scard.src-codex { --src: var(--accent-2); }
+.scard:hover { transform: translateY(-2px); box-shadow: var(--elev-3); }
+.scard .t { letter-spacing: .1px; }
+.tab.on { background: var(--grad-accent); border-color: transparent; color: var(--on-accent); box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* 明细：泳道按类型加色条，时间条带渐变与投影 */
+.lane { background: linear-gradient(90deg, var(--panel2), color-mix(in srgb, var(--panel2) 55%, var(--panel))); box-shadow: inset 3px 0 0 var(--lane-c, transparent); }
+.lane[data-kind="main"] { --lane-c: var(--accent); }
+.lane[data-kind="subagent"] { --lane-c: var(--tool); }
+.lane[data-kind="workflow"], .lane[data-kind="workflow-agent"] { --lane-c: var(--prompt); }
+.bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 1px 3px rgba(0,0,0,.28); }
+.bar.llm { background-image: linear-gradient(180deg, color-mix(in srgb, var(--llm) 68%, #fff), var(--llm)); }
+.bar.tool { background-image: linear-gradient(180deg, color-mix(in srgb, var(--tool) 68%, #fff), var(--tool)); }
+.bar.read { background-image: linear-gradient(180deg, color-mix(in srgb, var(--read) 68%, #fff), var(--read)); }
+.bar.err { background-image: linear-gradient(180deg, color-mix(in srgb, var(--err) 68%, #fff), var(--err)); }
+.bar.deny { background-image: linear-gradient(180deg, color-mix(in srgb, var(--deny) 68%, #fff), var(--deny)); }
+.bar.async { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.35) 0 3px, transparent 3px 6px); }
+aside { background: var(--glass); backdrop-filter: blur(16px); border-color: var(--glass-line); border-radius: var(--radius-lg); box-shadow: var(--elev-2); top: calc(var(--hh) + 10px + var(--tb, 0px)); max-height: calc(100vh - var(--hh) - 24px - var(--tb, 0px)); }
+.f-cum { fill: url(#g-cum); }
+
+/* 展开 / 收起：胶囊样式 + 随状态翻转的小三角 */
+.sec-h button, .grp-h button.disclose { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 12px; font-size: 12px; line-height: 18px; color: var(--dim); background: color-mix(in srgb, var(--panel2) 72%, transparent); border-color: var(--glass-line); transition: color .14s, border-color .14s, background .14s; }
+.sec-h button:hover, .grp-h button.disclose:hover { color: var(--text); border-color: var(--accent); background: var(--hover); }
+.sec-h button::before, .grp-h button.disclose::before { content: ''; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; transition: transform .16s ease; }
+.sec-h button[data-open="false"]::before, .grp-h button.disclose[data-open="false"]::before { transform: rotate(-90deg); }
+/* 有失败的文件行：失败数可以点，点了跳到那次调用 */
+tr.frow.has-bad .warn { cursor: pointer; border-bottom: 1px dashed currentColor; }
+tr.frow.has-bad:hover .warn { border-bottom-style: solid; }
+
+/* ── 入参代码可视化：代码块（行号 / 语言标签 / 复制）与着色 JSON ─────────────── */
+.code { margin: 6px 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunken); overflow: hidden; }
+.code.add { border-left: 2px solid var(--tool); } .code.del { border-left: 2px solid var(--err); }
+.code-h { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 10px; background: var(--panel2); border-bottom: 1px solid var(--line); font-size: 11.5px; }
+.code-h b { font-weight: 600; } .code-h .sp { flex: 1; }
+aside .code pre.full { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 6px 0; max-height: 380px; overflow: auto; white-space: pre; word-break: normal; counter-reset: ln; }
+.code pre .l { position: relative; display: block; counter-increment: ln; padding-left: 44px; min-height: 1.5em; }
+.code pre .l::before { content: counter(ln); position: absolute; left: 0; width: 34px; text-align: right; color: var(--dim); opacity: .55; user-select: none; }
+.code pre .l:hover { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+.j-k { color: var(--accent-ink); } .j-s { color: var(--tool); } .j-n { color: var(--tk-out); } .j-l { color: var(--prompt); }
+
+/* token 列：拆成「↑入 ↓出」，泳道与单次调用口径一致 */
+.io { font: 11px var(--mono); white-space: nowrap; }
+.io b { color: var(--dim); font-weight: 400; }
+
+/* 内容搜索命中：片段里把查询词标出来 */
+mark { background: color-mix(in srgb, var(--deny) 28%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; }
+.hit { margin-top: 3px; font-size: 11.5px; color: var(--dim); }
+.hit .badge { white-space: nowrap; }
+.hit .snip { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+tr.hit-row > td { padding: 0 10px 6px 10px; border-bottom: 1px solid var(--line-soft); font-size: 11.5px; color: var(--dim); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
 <script>
 // 尽早定主题，避免首屏闪一下；没有存过就跟随系统
@@ -202,14 +322,22 @@ const laneTok = (id) => state.detail?.summary.tokensByLane[id] || { total: 0, co
 const GROUP_LIMIT = 10;
 const GROUPS = [['today', '今天'], ['week', '本周'], ['month', '本月'], ['older', '更早']];
 
-const state = { sessions: [], root: '', home: '', providers: [], source: 'all', day: null, metric: 'tok', sortKey: 'start', sortDir: -1, view: 'cards', q: '', detail: null, order: 'time', filter: 'all', fold: true, squeeze: true, showSys: false, zoom: 1, focus: null, collapsed: new Set(), openFolds: new Set(), openGroups: new Set(), sel: null, fileSort: { key: 'calls', dir: -1 }, filesOpen: true, hot: 'slow', chartOpen: true };
+const state = { sessions: [], root: '', home: '', providers: [], source: 'all', day: null, metric: 'tok', sortKey: 'start', sortDir: -1, view: 'cards', q: '', search: { q: '', map: null, loading: false, total: 0, ms: 0, err: '' }, detail: null, order: 'time', filter: 'all', fold: true, squeeze: true, showSys: false, zoom: 1, focus: null, collapsed: new Set(), openFolds: new Set(), openGroups: new Set(), sel: null, fileSort: { key: 'calls', dir: -1 }, filesOpen: true, hot: 'slow', chartOpen: true };
 
 const srcLabel = (id) => state.providers.find((p) => p.id === id)?.label || id;
 const inScope = (s) => state.source === 'all' || s.source === state.source;
 const multiSource = () => state.providers.filter((p) => p.implemented).length > 1;
 
-// 可复制文本：点一下复制完整值（列表里显示的可能是缩写），复制后弹提示
-const cp = (text, label, show) => (text ? `<span class="copy" role="button" tabindex="0" data-copy="${esc(text)}" data-label="${label}" title="点击复制${label}：${esc(text)}">${esc(show ?? text)}</span>` : '—');
+// 可复制文本：点一下复制完整值（列表里显示的可能是缩写），复制后弹提示。
+// 后面跟一个复制小图标，光看就知道能点；悬停或聚焦时图标点亮。
+const ICON_COPY = '<svg class="ic" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5H4.5A1.5 1.5 0 0 0 3 5v6"/></svg>';
+const cp = (text, label, show) => (text ? `<span class="copy" role="button" tabindex="0" data-copy="${esc(text)}" data-label="${label}" title="点击复制${label}：${esc(text)}">${esc(show ?? text)}${ICON_COPY}</span>` : '—');
+// 代码块正文的复制按钮不走 data-copy：正文常有几十 KB，塞进属性等于把整段再存一份。
+// 正文放内存数组，按钮只存下标；每次重画原文面板时清空。
+const CODE_BLOBS = [];
+const codeCopy = (text, label) => `<span class="copy" role="button" tabindex="0" data-blob="${CODE_BLOBS.push(text) - 1}" data-label="${esc(label)}" title="点击复制${esc(label)}">复制${ICON_COPY}</span>`;
+// 只让图标可点：所在的那一行还要承担「点行跳到调用」，文字本身不能再把点击吃掉
+const cpIcon = (text, label) => (text ? `<span class="copy ic-only" role="button" tabindex="0" data-copy="${esc(text)}" data-label="${label}" title="点击复制${label}：${esc(text)}">${ICON_COPY}</span>` : '');
 let toastTimer = 0;
 function toast(msg) {
   const t = $('toast');
@@ -232,11 +360,11 @@ async function copyText(text, label) {
 }
 // 捕获阶段拦截：点复制区域时不要触发外层卡片 / 行的跳转
 const onCopy = (ev) => {
-  const el = ev.target && ev.target.closest ? ev.target.closest('[data-copy]') : null;
+  const el = ev.target && ev.target.closest ? ev.target.closest('[data-copy],[data-blob]') : null;
   if (!el) return;
   if (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
   ev.preventDefault(); ev.stopPropagation();
-  copyText(el.dataset.copy, el.dataset.label || '');
+  copyText(el.dataset.blob != null ? CODE_BLOBS[+el.dataset.blob] : el.dataset.copy, el.dataset.label || '');
 };
 document.addEventListener('click', onCopy, true);
 document.addEventListener('keydown', onCopy, true);
@@ -270,10 +398,10 @@ function overviewCards() {
   const pct = (v, base) => (base > 0 ? (v / base * 100).toFixed(0) + '%' : '—');
   const tip = '按最后活动时刻归入时间窗；本周从周一 00:00 起';
   return `<div class="cards">
-    <div class="card"><div class="k" title="最后活动在近 24 小时内的会话；近 1 小时指文件最后写入在 1 小时内">活跃会话（近 24 小时）</div><div class="v">${td.n}</div><div class="s">其中近 1 小时 ${active.n} 个${latest ? ' · 最近活动 ' + fmtTime(latest) : ''}</div></div>
-    <div class="card"><div class="k" title="${tip}">本周会话</div><div class="v">${wk.n}</div><div class="s">${wk.llm} 请求 · ${wk.tools} 工具 · ${wk.subs} 子代理</div></div>
-    <div class="card"><div class="k" title="${tip}">本周消耗</div><div class="v">${fmtTok(wk.tok)}</div><div class="s">token 占全部 ${pct(wk.tok, all.tok)} · 成本 ${fmtCost(wk.cost)}</div></div>
-    <div class="card"><div class="k">全部会话</div><div class="v">${all.n}</div><div class="s">${fmtCost(all.cost)} · ${fmtTok(all.tok)} token</div></div>
+    <div class="card"><div class="k" title="最后活动在近 24 小时内的会话；近 1 小时指文件最后写入在 1 小时内">活跃会话（近 24 小时）</div><div class="v">${td.n}</div><div class="meter" title="近 1 小时 ${active.n} 个 / 近 24 小时 ${td.n} 个"><i style="width:${td.n ? (active.n / td.n * 100).toFixed(1) : 0}%"></i></div><div class="s">其中近 1 小时 ${active.n} 个${latest ? ' · 最近活动 ' + fmtTime(latest) : ''}</div></div>
+    <div class="card"><div class="k" title="${tip}">本周会话</div><div class="v">${wk.n}</div><div class="kpis"><span><b>${wk.llm}</b>请求</span><span><b>${wk.tools}</b>工具</span><span><b>${wk.subs}</b>子代理</span></div></div>
+    <div class="card"><div class="k" title="${tip}">本周消耗</div><div class="v">${fmtTok(wk.tok)}</div><div class="meter" title="本周 token ÷ 全部会话 token 合计 = ${pct(wk.tok, all.tok)}"><i style="width:${all.tok ? (wk.tok / all.tok * 100).toFixed(1) : 0}%"></i></div><div class="s">占全部会话合计 ${pct(wk.tok, all.tok)} · 成本 ${fmtCost(wk.cost)}</div></div>
+    <div class="card"><div class="k">全部会话</div><div class="v">${all.n}</div><div class="kpis"><span><b>${fmtTok(all.tok)}</b>token</span><span><b>${fmtCost(all.cost)}</b>成本</span></div></div>
   </div>`;
 }
 
@@ -304,25 +432,87 @@ function activityBlock() {
   const max = Math.max(1, ...days.map(metricVal));
   const total = days.reduce((a, b) => a + metricVal(b), 0);
   const peak = days.reduce((a, b) => (metricVal(b) > metricVal(a) ? b : a), days[0]);
+  const avg = total / days.length;
   const rd = state.day
     ? `已筛选 ${state.day}（再点一次取消）`
     : `按会话开始时刻归入当天 · 30 天合计 ${metricFmt(total)} · 峰值 ${peak.label} ${metricFmt(metricVal(peak))}`;
+  // 会话数是整数，每根柱都标出个数；token 量级大，只标峰值那一根，免得挤成一团
+  const barLabel = (b) => (state.metric === 'n' ? (b.n ? String(b.n) : '') : b === peak ? metricFmt(metricVal(b)) : '');
   return `<div class="sec">
     <div class="sec-h"><b>近 30 天活动</b>
       ${METRICS.map(([k, l]) => `<button class="tab${state.metric === k ? ' on' : ''}" data-metric="${k}">${l}</button>`).join('')}
       <span class="sp"></span><span class="dim" id="act-rd">${esc(rd)}</span>
     </div>
-    <div class="act-bars">${days.map((b, i) => `<div class="act-col${state.day === b.day ? ' on' : ''}${metricVal(b) ? '' : ' zero'}" data-day="${b.day}" data-label="${b.label}" title="${b.label} · ${fmtTok(b.tok)} token · ${b.n} 个会话">
-      <div class="act-bar"><i style="height:${(metricVal(b) / max * 100).toFixed(1)}%"></i></div>
-      <span>${i % 5 === 0 || i === days.length - 1 ? b.label : ''}</span></div>`).join('')}</div>
+    <div class="act-bars">
+      <div class="act-plot">
+        <div class="act-grid"><i></i><i></i><i></i></div>
+        <div class="act-avg" style="--f:${(avg / max).toFixed(3)}"><span>均值 ${metricFmt(Math.round(avg))}</span></div>
+        ${days.map((b) => `<div class="act-col${state.day === b.day ? ' on' : ''}${metricVal(b) ? '' : ' zero'}${b === peak ? ' peak' : ''}" data-day="${b.day}" data-label="${b.label}" title="${b.label} · ${fmtTok(b.tok)} token · ${b.n} 个会话" style="--h:${(metricVal(b) / max * 100).toFixed(1)}%">${barLabel(b) ? `<em>${barLabel(b)}</em>` : ''}<i></i></div>`).join('')}
+      </div>
+      <div class="act-labels">${days.map((b, i) => `<span>${i % 5 === 0 || i === days.length - 1 ? b.label : ''}</span>`).join('')}</div>
+    </div>
   </div>`;
+}
+
+// 片段里把查询词标出来：先按原文切，再逐段转义，标记只包在转义后的片段外
+function hi(text, needle) {
+  const s = String(text ?? ''), n = String(needle ?? '').toLowerCase();
+  if (!n) return esc(s);
+  const low = s.toLowerCase();
+  let out = '', i = 0, j;
+  while ((j = low.indexOf(n, i)) >= 0) { out += esc(s.slice(i, j)) + `<mark>${esc(s.slice(j, j + n.length))}</mark>`; i = j + n.length; }
+  return out + esc(s.slice(i));
+}
+
+// 重画列表时别把搜索框的焦点和光标弄丢（结果异步回来时会重画）
+function renderListKeepFocus() {
+  const n = $('q');
+  const focused = !!n && document.activeElement === n;
+  const pos = focused ? [n.selectionStart, n.selectionEnd] : null;
+  renderList();
+  if (focused) { const m = $('q'); if (m) { m.focus(); m.setSelectionRange(pos[0], pos[1]); } }
+}
+
+// 内容搜索：标题 / 目录 / id 是前端现成的，直接过滤；会话正文要整库扫原文，交给后端，
+// 所以停手 350ms 才发一次，查询词变了就作废上一轮结果。
+let searchTimer = 0;
+async function runContentSearch() {
+  const q = state.q.trim();
+  if (q.length < 2) { state.search = { q: '', map: null, loading: false, total: 0, ms: 0, err: '' }; return; }
+  const key = q.toLowerCase();
+  if (state.search.q === key && (state.search.map || state.search.loading)) return;
+  state.search = { q: key, map: null, loading: true, total: 0, ms: 0, err: '' };
+  renderListKeepFocus();
+  let next;
+  try {
+    const r = await api('/api/search?q=' + encodeURIComponent(q));
+    next = { q: key, map: new Map(r.results.map((x) => [x.id, x])), loading: false, total: r.total, ms: r.ms, err: '' };
+  } catch (e) {
+    next = { q: key, map: null, loading: false, total: 0, ms: 0, err: String(e?.message || e) };
+  }
+  if (state.q.trim().toLowerCase() !== key) return; // 查询词又变了，这一轮结果作废
+  state.search = next;
+  renderListKeepFocus();
+}
+
+function searchNote() {
+  const q = state.q.trim();
+  if (q.length < 2) return '';
+  const s = state.search;
+  if (s.q !== q.toLowerCase()) return '';
+  if (s.loading) return '<span class="dim">正在搜会话内容…</span>';
+  if (s.err) return `<span class="warn">内容搜索失败：${esc(s.err)}</span>`;
+  if (!s.map) return '';
+  return `<span class="dim">内容命中 ${s.map.size} 个会话 · ${num(s.total)} 处 · ${s.ms}ms</span>`;
 }
 
 function renderList() {
   const q = state.q.trim().toLowerCase();
+  const hitMap = state.search.q === q ? state.search.map : null; // 结果只对当前查询词有效
+  const hitOf = (s) => (hitMap ? hitMap.get(s.id) : null);
   const rows = state.sessions.filter(inScope)
     .filter((s) => !state.day || dayKey(s.start) === state.day)
-    .filter((s) => !q || [s.title, s.cwd, s.id, s.project].some((x) => String(x ?? '').toLowerCase().includes(q)));
+    .filter((s) => !q || [s.title, s.cwd, s.id, s.project].some((x) => String(x ?? '').toLowerCase().includes(q)) || hitOf(s));
   const key = state.sortKey, dir = state.sortDir;
   const val = (s) => (key === 'cost' ? num(s.cost?.totalCostUSD) : key === 'tokens' ? s.tokens.total : key === 'wall' ? num(s.wallMs) : key === 'tools' ? s.toolCalls : key === 'llm' ? s.llmRequests : key === 'subs' ? s.subagents + s.workflowAgents : num(s[key === 'start' ? 'start' : key]));
   rows.sort((a, b) => (val(a) - val(b)) * dir);
@@ -332,6 +522,8 @@ function renderList() {
   const th = (k, label, r) => `<th class="${r ? 'r' : ''}" data-k="${k}">${label}${state.sortKey === k ? (state.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
   const sorts = [['start', '开始时间'], ['cost', '官方成本'], ['tokens', 'token'], ['llm', '请求数'], ['tools', '工具数'], ['subs', '子代理'], ['wall', '跨度']];
   const srcBadge = (s) => (multiSource() ? `<span class="badge">${esc(srcLabel(s.source))}</span>` : '');
+  // 内容搜索命中：徽标给出总处数，正文给第一处片段，悬停能看到前几处分别出在哪儿
+  const hitLine = (h) => (h ? `<div class="hit" title="${esc(h.hits.map((x) => `${x.role}：${x.snippet}`).join('\n'))}"><span class="badge">内容命中 ${h.total} 处</span><span class="snip">${hi(h.hits[0]?.snippet || '', state.q.trim())}</span></div>` : '');
   // 分组：按会话开始时刻归入 今天 / 本周 / 本月 / 更早，每组默认只显示前 10 条，可展开。
   // 分组只决定显示范围，不改排序：组内仍按当前排序，截断后留下的正是每组排最前的那几条。
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -340,7 +532,7 @@ function renderList() {
   const groupKey = (s) => { const t = num(s.start); return t >= today.getTime() ? 'today' : t >= weekStart.getTime() ? 'week' : t >= monthStart.getTime() ? 'month' : 'older'; };
   const groups = GROUPS.map(([k, label]) => ({ k, label, all: rows.filter((s) => groupKey(s) === k) })).filter((g) => g.all.length);
   for (const g of groups) g.shown = state.openGroups.has(g.k) ? g.all : g.all.slice(0, GROUP_LIMIT);
-  const groupHead = (g) => `<div class="grp-h"><b>${g.label}</b><span class="dim" title="按会话开始时刻分组；顶部汇总卡按最后活动时刻统计，两者口径不同">${g.all.length} 个会话${g.shown.length < g.all.length ? ` · 只显示前 ${g.shown.length} 条` : ''}</span><span class="sp"></span>${g.all.length > GROUP_LIMIT ? `<button class="tab" data-grp="${g.k}">${state.openGroups.has(g.k) ? '收起' : `展开全部 ${g.all.length} 个`}</button>` : ''}</div>`;
+  const groupHead = (g) => `<div class="grp-h"><b>${g.label}</b><span class="dim" title="按会话开始时刻分组；顶部汇总卡按最后活动时刻统计，两者口径不同">${g.all.length} 个会话${g.shown.length < g.all.length ? ` · 只显示前 ${g.shown.length} 条` : ''}</span><span class="sp"></span>${g.all.length > GROUP_LIMIT ? `<button class="tab disclose" data-grp="${g.k}" data-open="${state.openGroups.has(g.k)}">${state.openGroups.has(g.k) ? '收起' : `展开全部 ${g.all.length} 个`}</button>` : ''}</div>`;
   // 卡片：三行——标题 / 时间·目录 / 成本·token·跨度。只在值得注意时才加徽标（失败、覆盖偏低、有子代理）
   const cardHtml = (list) => list.map((s) => {
     const tk = s.tokens || {};
@@ -352,9 +544,10 @@ function renderList() {
       cov != null && cov < 0.9 ? `<span class="badge warn" title="文件只覆盖官方计费 token 的这一部分">覆盖 ${(cov * 100).toFixed(0)}%</span>` : '',
       srcBadge(s),
     ].join('');
-    return `<div class="scard" data-id="${esc(s.id)}" data-src="${esc(s.source)}">
+    return `<div class="scard src-${esc(s.source)}" data-id="${esc(s.id)}" data-src="${esc(s.source)}">
       <div class="t" title="${esc(s.title)}">${esc(s.title)}</div>
       <div class="m"><span class="num">${fmtTime(s.start)}</span> · ${cp(s.cwd || s.project, '工作目录', dirShort(s))}</div>
+      ${hitLine(hitOf(s))}
       <div class="kpis">
         <span><b>${fmtCost(s.cost?.totalCostUSD)}</b>成本</span>
         <span><b>${fmtTok(tk.total)}</b>token</span>
@@ -379,7 +572,7 @@ function renderList() {
           <td class="r num">${s.subagents + s.workflowAgents || ''}</td>
           <td class="r num">${fmtDur(s.wallMs)}</td>
           <td class="r num">${cov}</td>
-          ${multiSource() ? `<td class="dim">${esc(srcLabel(s.source))}</td>` : ''}</tr>`;
+          ${multiSource() ? `<td class="dim">${esc(srcLabel(s.source))}</td>` : ''}</tr>${hitOf(s) ? `<tr class="hit-row"><td colspan="${cols}">${hitLine(hitOf(s))}</td></tr>` : ''}`;
       }).join('')}</tbody>`).join('')}
     </table>`;
   const cards = groups.length ? groups.map((g) => `<div class="grp">${groupHead(g)}<div class="sgrid">${cardHtml(g.shown)}</div></div>`).join('') : '<div class="empty">没有匹配的会话</div>';
@@ -392,7 +585,8 @@ function renderList() {
     ${overviewCards()}
     ${activityBlock()}
     <div class="toolbar">
-      <input id="q" placeholder="搜索标题 / 目录 / 会话 id" value="${esc(state.q)}" style="width:220px">
+      <input id="q" placeholder="搜索标题 / 目录 / 会话 id / 会话内容" value="${esc(state.q)}" style="width:260px">
+      ${searchNote()}
       ${sources}
       <label>排序 <select id="sort">${sorts.map(([k, l]) => `<option value="${k}"${k === key ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <button id="dir" title="切换升降序">${dir > 0 ? '升序 ▲' : '降序 ▼'}</button>
@@ -400,7 +594,8 @@ function renderList() {
       ${filtered ? `<span class="dim">${rows.length} / ${state.sessions.length} 个会话</span>` : ''}
     </div>
     ${state.view === 'table' ? (groups.length ? table : '<div class="empty">没有匹配的会话</div>') : cards}`;
-  $('q').oninput = (e) => { state.q = e.target.value; const p = e.target.selectionStart; renderList(); const n = $('q'); n.focus(); n.setSelectionRange(p, p); };
+  $('q').oninput = (e) => { state.q = e.target.value; const p = e.target.selectionStart; renderList(); const n = $('q'); n.focus(); n.setSelectionRange(p, p); clearTimeout(searchTimer); searchTimer = setTimeout(runContentSearch, 350); };
+  $('q').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(searchTimer); runContentSearch(); } };
   $('sort').onchange = (e) => { state.sortKey = e.target.value; renderList(); };
   $('dir').onclick = () => { state.sortDir *= -1; renderList(); };
   document.querySelectorAll('[data-view]').forEach((el) => el.onclick = () => { state.view = el.dataset.view; renderList(); });
@@ -487,6 +682,11 @@ function buildLaneRows(laneId) {
   return rows;
 }
 
+// token 列拆成「↑入 ↓出」。输入 = 未缓存输入 + 缓存读 + 缓存写：转录里的 input 本身很小，
+// 大头都在缓存里，只看 input 会误以为输入几乎为零。
+const inTok = (u) => num(u?.input) + num(u?.cacheRead) + num(u?.cacheCreate);
+const ioHtml = (u, note = '') => `<span class="io" title="${note}输入 ${fmtTok(inTok(u))}（未缓存 ${fmtTok(u?.input)} / 缓存读 ${fmtTok(u?.cacheRead)} / 缓存写 ${fmtTok(u?.cacheCreate)}）· 输出 ${fmtTok(u?.output)} · 合计 ${fmtTok(inTok(u) + num(u?.output))}"><b>↑</b>${fmtTok(inTok(u))} <b>↓</b>${fmtTok(u?.output)}</span>`;
+
 function tokBar(u) {
   const t = num(u.cacheRead) + num(u.cacheCreate) + num(u.input) + num(u.output);
   if (!t) return '';
@@ -537,6 +737,14 @@ function renderDetail() {
   renderFiles();
   renderHot();
   renderWaterfall();
+  syncToolbarVar();
+}
+
+// 右侧面板是 sticky 的，吸顶工具栏会盖住它的顶部（面板标题就看不见了）。
+// 把工具栏实际高度写进 --tb，面板据此下移；工具栏换行变高时也要跟着更新。
+function syncToolbarVar() {
+  const tb = document.querySelector('.toolbar.sticky');
+  document.documentElement.style.setProperty('--tb', (tb ? tb.offsetHeight : 0) + 'px');
 }
 
 // 编辑过的文件：默认按编辑次数降序，表头可切换排序；只重绘本区块，不动瀑布流
@@ -546,43 +754,46 @@ function renderFiles() {
   const fk = state.fileSort.key, fdir = state.fileSort.dir;
   const frows = [...files].sort((a, b) => (fk === 'path' ? a.rel.localeCompare(b.rel) * fdir : (num(a[fk]) - num(b[fk])) * fdir));
   const fth = (k, label, r) => `<th class="${r ? 'r' : ''}" data-fk="${k}">${label}${fk === k ? (fdir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  // 有失败 / 被拒时，点这一行跳到最早那次出错的调用（spanIds 是按时间排的），否则跳到第一次编辑
+  const spanById = new Map(state.detail.spans.map((x) => [x.id, x]));
+  const firstBad = (f) => { for (const id of f.spanIds || []) { const x = spanById.get(id); if (x && (x.isError || x.denied)) return id; } return null; };
   $('files').innerHTML = `
     <div class="sec">
-      <div class="sec-h"><b>编辑过的文件</b><span class="dim">${files.length} 个文件 · ${num(s.editCalls)} 次编辑 · +${num(s.linesAdded)} / −${num(s.linesRemoved)} 行（只统计编辑类工具的结果，命令里的改动不计入）</span><span class="sp"></span><button id="files-toggle">${state.filesOpen ? '收起' : '展开'}</button></div>
+      <div class="sec-h"><b>编辑过的文件</b><span class="dim">${files.length} 个文件 · ${num(s.editCalls)} 次编辑 · +${num(s.linesAdded)} / −${num(s.linesRemoved)} 行（只统计编辑类工具的结果，命令里的改动不计入）</span><span class="sp"></span><button id="files-toggle" data-open="${state.filesOpen}">${state.filesOpen ? '收起' : '展开'}</button></div>
       ${state.filesOpen ? `<div class="files-wrap"><table class="files">
         <thead><tr>${fth('path', '文件')}${fth('calls', '次数', 1)}${fth('added', '+行', 1)}${fth('removed', '−行', 1)}${fth('errors', '失败', 1)}${fth('first', '首次')}${fth('last', '末次')}${fth('durMs', '累计耗时', 1)}</tr></thead>
-        <tbody>${frows.map((f) => `<tr class="frow" data-span="${esc(f.firstSpanId)}" title="${esc(f.path)}${f.lanes.length > 1 ? ' · ' + f.lanes.length + ' 条泳道都改过它' : ''}">
-          <td class="fp">${esc(f.rel)}</td>
+        <tbody>${frows.map((f) => { const bad = firstBad(f); return `<tr class="frow${bad ? ' has-bad' : ''}" data-span="${esc(f.firstSpanId)}"${bad ? ` data-bad="${esc(bad)}"` : ''} title="${esc(f.path)}${f.lanes.length > 1 ? ' · ' + f.lanes.length + ' 条泳道都改过它' : ''}${bad ? ' · 点击跳到最早那次失败 / 被拒的调用' : ''}">
+          <td class="fp"><span class="fp-in"><span class="cp-text">${esc(f.rel)}</span>${cpIcon(f.path, '文件路径')}</span></td>
           <td class="r num">${f.calls}${f.writes ? ` <span class="dim" title="其中整文件写入 ${f.writes} 次">W${f.writes}</span>` : ''}</td>
           <td class="r num">${f.added ? '+' + f.added : ''}</td>
           <td class="r num">${f.removed ? '−' + f.removed : ''}</td>
-          <td class="r num">${f.errors || f.denied ? `<span class="warn">${f.errors || ''}${f.denied ? ' 拒' + f.denied : ''}</span>` : ''}</td>
+          <td class="r num">${f.errors || f.denied ? `<span class="warn"${bad ? ' title="点击跳到最早那次失败 / 被拒的调用"' : ''}>${f.errors || ''}${f.denied ? ' 拒' + f.denied : ''}</span>` : ''}</td>
           <td class="num">${fmtTime(f.first)}</td>
           <td class="num">${fmtTime(f.last)}</td>
-          <td class="r num">${fmtDur(f.durMs)}</td></tr>`).join('') || '<tr><td colspan="8" class="dim">这个会话没有编辑类工具的记录</td></tr>'}</tbody>
+          <td class="r num">${fmtDur(f.durMs)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="dim">这个会话没有编辑类工具的记录</td></tr>'}</tbody>
       </table></div>` : ''}
     </div>`;
   $('files-toggle').onclick = () => { state.filesOpen = !state.filesOpen; renderFiles(); };
   document.querySelectorAll('#files th[data-fk]').forEach((el) => el.onclick = () => { const k = el.dataset.fk; if (state.fileSort.key === k) state.fileSort.dir *= -1; else { state.fileSort.key = k; state.fileSort.dir = k === 'path' ? 1 : -1; } renderFiles(); });
-  document.querySelectorAll('#files tr.frow').forEach((el) => el.onclick = () => select(el.dataset.span, true));
+  document.querySelectorAll('#files tr.frow').forEach((el) => el.onclick = () => select(el.dataset.bad || el.dataset.span, true));
 }
 
-// 热点：最慢工具 / 最贵请求 / 上下文最大请求，三组合成一个 tab 区
+// 排行：耗时最长 / 成本最高 / 上下文最大，三组合成一个 tab 区
 function renderHot() {
   const d = state.detail;
-  // 可疑耗时（疑似会话中断后恢复）不参与「最慢」排名，否则榜首永远是假的
+  // 可疑耗时（疑似会话中断后恢复）不参与「耗时最长」排名，否则榜首永远是假的
   const slowAll = d.spans.filter((x) => x.dur != null && x.kind === 'tool').sort((a, b) => b.dur - a.dur);
   const suspectN = slowAll.filter((x) => x.suspect).length;
   const tabs = {
-    slow: ['最慢的工具', slowAll.filter((x) => !x.suspect), (x) => fmtDur(x.dur), (x) => x.name + (x.summary ? ' · ' + x.summary.slice(0, 28) : '')],
-    dear: ['最贵的请求', d.spans.filter((x) => x.costEst != null).sort((a, b) => b.costEst - a.costEst), (x) => fmtCost(x.costEst), (x) => shortModel(x.model) + ' · 上下文 ' + fmtTok(x.contextTokens)],
+    slow: ['耗时最长', slowAll.filter((x) => !x.suspect), (x) => fmtDur(x.dur), (x) => x.name + (x.summary ? ' · ' + x.summary.slice(0, 28) : '')],
+    dear: ['成本最高', d.spans.filter((x) => x.costEst != null).sort((a, b) => b.costEst - a.costEst), (x) => fmtCost(x.costEst), (x) => shortModel(x.model) + ' · 上下文 ' + fmtTok(x.contextTokens)],
     big: ['上下文最大', d.spans.filter((x) => x.kind === 'llm' && x.contextTokens).sort((a, b) => b.contextTokens - a.contextTokens), (x) => fmtTok(x.contextTokens), (x) => shortModel(x.model) + ' · 输出 ' + fmtTok(x.usage.output)],
   };
   const [, list, fmt, key] = tabs[state.hot] || tabs.slow;
   const chips = list.slice(0, 8).map((x) => `<span class="chip" data-id="${esc(x.id)}"${x.kind === 'tool' && !x.startExact ? ' title="起始时刻为估算，耗时是上界"' : ''}>${esc(key(x))} <b class="num">${fmt(x)}</b>${x.kind === 'tool' && !x.startExact ? '<span class="dim">~</span>' : ''}</span>`).join('') || '<span class="dim">—</span>';
   $('hot').innerHTML = `
     <div class="sec">
-      <div class="sec-h"><b>热点</b>${Object.entries(tabs).map(([k, [label]]) => `<button class="tab${k === state.hot ? ' on' : ''}" data-hot="${k}">${label}</button>`).join('')}<span class="dim">前 8 条 · 点一条跳到对应调用${suspectN ? ` · 已排除 ${suspectN} 个疑似含会话中断的调用（瀑布流里标 ?）` : ''}</span></div>
+      <div class="sec-h"><b>排行</b>${Object.entries(tabs).map(([k, [label]]) => `<button class="tab${k === state.hot ? ' on' : ''}" data-hot="${k}">${label}</button>`).join('')}<span class="dim">前 8 条 · 点一条跳到对应调用${state.hot === 'dear' ? ' · 成本为按 token 分摊的估算' : ''}${suspectN ? ` · 已排除 ${suspectN} 个疑似含会话中断的调用（瀑布流里标 ?）` : ''}</span></div>
       <div class="chips" style="margin:0;padding:6px 10px 8px">${chips}</div>
     </div>`;
   document.querySelectorAll('#hot [data-hot]').forEach((el) => el.onclick = () => { state.hot = el.dataset.hot; renderHot(); });
@@ -596,7 +807,7 @@ function renderChart() {
   const d = state.detail, w = win();
   const all = d.spans.filter((s) => s.kind === 'llm' && Number.isFinite(s.start)).sort((a, b) => a.start - b.start);
   const bind = () => { const t = $('chart-toggle'); if (t) t.onclick = () => { state.chartOpen = !state.chartOpen; renderChart(); }; };
-  const head = `<div class="sec"><div class="sec-h"><b>token 消耗</b><span class="dim">${all.length} 次请求 · 上：累计 · 下：每请求（缓存读 / 缓存写 / 输入 / 输出）</span><span class="sp"></span><button id="chart-toggle">${state.chartOpen ? '收起' : '展开'}</button></div>`;
+  const head = `<div class="sec"><div class="sec-h"><b>token 消耗</b><span class="dim">${all.length} 次请求 · 上：累计 · 下：每请求（缓存读 / 缓存写 / 输入 / 输出）</span><span class="sp"></span><button id="chart-toggle" data-open="${state.chartOpen}">${state.chartOpen ? '收起' : '展开'}</button></div>`;
   if (!all.length) { box.innerHTML = head + '</div>'; bind(); return; }
   if (!state.chartOpen) { box.innerHTML = head + '</div>'; bind(); return; }
 
@@ -634,7 +845,7 @@ function renderChart() {
   box.innerHTML = `${head}<div class="chart-wrap">
       <div class="rd" id="chart-rd">悬停看单次请求，点击跳到该行</div>
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-        <defs><clipPath id="cc1"><rect x="${L}" y="${T1}" width="${pw}" height="${H1}"/></clipPath><clipPath id="cc2"><rect x="${L}" y="${T2}" width="${pw}" height="${H2}"/></clipPath></defs>
+        <defs><clipPath id="cc1"><rect x="${L}" y="${T1}" width="${pw}" height="${H1}"/></clipPath><clipPath id="cc2"><rect x="${L}" y="${T2}" width="${pw}" height="${H2}"/></clipPath><linearGradient id="g-cum" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--llm);stop-opacity:.55"/><stop offset="1" style="stop-color:var(--llm);stop-opacity:.04"/></linearGradient></defs>
         <rect class="plot" x="${L}" y="${T1}" width="${pw}" height="${H1}"/><rect class="plot" x="${L}" y="${T2}" width="${pw}" height="${H2}"/>
         ${gaps}
         <g clip-path="url(#cc1)"><polygon class="f-cum" points="${area}"/></g>
@@ -662,7 +873,7 @@ function renderChart() {
   svg.onclick = () => { if (cur >= 0) select(all[idx[cur]].id, true); };
 }
 let chartResizeTimer = 0;
-window.addEventListener('resize', () => { clearTimeout(chartResizeTimer); chartResizeTimer = setTimeout(() => { if (state.detail) renderChart(); }, 200); });
+window.addEventListener('resize', () => { clearTimeout(chartResizeTimer); chartResizeTimer = setTimeout(() => { if (state.detail) { renderChart(); syncToolbarVar(); } }, 200); });
 
 function buildAxis() {
   const d = state.detail, { t0, t1 } = win();
@@ -719,7 +930,7 @@ function renderWaterfall() {
   const labels = axis.pieces.filter((p) => !p.gap && (p.v1 - p.v0) / axis.total > 0.045).map((p) => `<span class="tlabel" style="left:${xpc(axis, p.v0)}">${fmtTime(p.r0).slice(6)}</span>`).join('');
   let html = `<div class="backdrop">${bands}</div>
     <div class="lane"><div class="lbl" style="padding-left:8px">泳道 / 调用<span class="dim" style="font-weight:400"> · ${state.squeeze ? `${axis.segments} 段活动，空闲合计 ${fmtDur(axis.idleMs)}` : '线性时间轴'}</span></div>
-      <div class="track">${labels}<span class="tlabel" style="right:0">${fmtTime(t1).slice(6)}</span></div><div class="cell dim">耗时</div><div class="cell dim">token</div><div class="cell dim">成本</div></div>`;
+      <div class="track">${labels}<span class="tlabel" style="right:0">${fmtTime(t1).slice(6)}</span></div><div class="cell dim">耗时</div><div class="cell dim">token ↑入 ↓出</div><div class="cell dim">成本</div></div>`;
   for (const lane of d.lanes) {
     const lt = laneTok(lane.id);
     const rows = buildLaneRows(lane.id);
@@ -727,13 +938,13 @@ function renderWaterfall() {
     const collapsed = state.collapsed.has(lane.id);
     const pad = 8 + lane.depth * 14;
     const dur = lane.start != null && lane.end != null ? lane.end - lane.start : null;
-    html += `<div class="lane" data-lane="${esc(lane.id)}">
+    html += `<div class="lane" data-lane="${esc(lane.id)}" data-kind="${esc(lane.kind)}">
       <div class="lbl" style="padding-left:${pad}px" title="${esc(lane.label)}"><span style="cursor:pointer" data-toggle="${esc(lane.id)}">${collapsed ? '▸' : '▾'}</span> ${esc(lane.label)}
         <span class="badge">${lane.kind === 'main' ? '主线程' : lane.kind === 'subagent' ? (lane.agentType || '子代理') : lane.kind === 'workflow' ? '工作流' : '工作流 agent'}</span>
         ${lane.stoppedByUser ? '<span class="badge warn">被手动停止</span>' : ''}${lane.finished === false ? '<span class="badge warn">未完成</span>' : ''}
         ${lane.parentToolUseId || lane.kind === 'main' ? '' : '<span class="badge warn" title="发起它的调用不在本文件里">父调用缺失</span>'}</div>
       <div class="track" data-focus="${esc(lane.id)}" title="点击只看这条泳道的时间范围" style="cursor:zoom-in">${lane.start != null ? barHtml(axis, 'llm', lane.start, lane.end ?? lane.start, ';opacity:.25') : ''}</div>
-      <div class="cell">${fmtDur(dur)}</div><div class="cell">${fmtTok(lt.total)}</div><div class="cell">${fmtCost(lt.cost || null)}</div></div>`;
+      <div class="cell">${fmtDur(dur)}</div><div class="cell">${ioHtml(lt, `${lt.requests} 次请求 · `)}</div><div class="cell">${fmtCost(lt.cost || null)}</div></div>`;
     if (collapsed) continue;
     for (const r of rows) {
       if (r.type === 'span') {
@@ -742,7 +953,7 @@ function renderWaterfall() {
           <div class="lbl" style="padding-left:${pad + 6}px" title="${esc(spanLabel(s))}"><i class="ico ${cls}"></i>${esc(spanLabel(s))}</div>
           <div class="track">${barHtml(axis, cls + (s.pending ? ' pending' : '') + (s.async ? ' async' : ''), s.start, s.end ?? s.start)}</div>
           <div class="cell">${s.dur == null ? '<span class="dim">—</span>' : fmtDur(s.dur)}${s.kind === 'llm' && !s.startExact ? '<span class="dim" title="没有请求起始记录，起始时刻未知">*</span>' : ''}${s.kind === 'tool' && !s.startExact ? `<span class="dim" title="${s.startFrom === 'sibling' ? '无起始记录，起始时刻取同批兄弟调用的开始时刻，耗时为估算' : '无起始记录，起始时刻取发出时刻，耗时是上界（可能含会话中断后的等待）'}">~</span>` : ''}${s.suspect ? '<span class="warn" title="期间整个会话没有任何其他活动，也没有起始记录：更可能是会话中断后恢复，耗时不代表真实执行时间">?</span>' : ''}</div>
-          <div class="cell tok">${s.kind === 'llm' ? tokBar(s.usage) + fmtTok(s.totalTokens) : '<span class="dim">' + (s.resultBytes != null ? fmtTok(s.resultBytes) + 'B' : '') + '</span>'}</div>
+          <div class="cell tok">${s.kind === 'llm' ? tokBar(s.usage) + ioHtml(s.usage) : '<span class="dim">' + (s.resultBytes != null ? fmtTok(s.resultBytes) + 'B' : '') + '</span>'}</div>
           <div class="cell">${s.kind === 'llm' ? fmtCost(s.costEst) : ''}</div></div>`;
       } else if (r.type === 'fold') {
         html += `<div class="row" data-fold="${esc(r.id)}"><div class="lbl" style="padding-left:${pad + 6}px"><i class="ico fold"></i>只读工具 ×${r.items.length}（点击展开）</div>
@@ -788,7 +999,78 @@ const rawBlock = (title, b) => {
   if (!b) return `<h4>${title}</h4><div class="dim">没有记录</div>`;
   return `<h4>${title} <span class="dim">${b.length} 字符${b.truncated ? ' · 过大，只显示前面一段' : ''}</span></h4><pre class="full">${esc(b.text)}</pre>`;
 };
-const rawHtml = (r) => rawBlock('入参', r.input) + rawBlock(r.result?.isError ? '结果（失败）' : '结果', r.result);
+
+// ── 入参代码可视化 ──────────────────────────────────────────────────────────
+// 入参原来是一整坨 JSON。改成：关键字段提成一行、代码类字段单独成块（带行号与语言标签）、
+// 剩下的字段用着色后的 JSON。零依赖：只做 JSON 着色与代码块排版，不做语言级语法高亮。
+const FIELD_LABELS = { file_path: '文件', notebook_path: '笔记本', path: '目录', pattern: '模式', url: '链接', query: '查询', description: '说明', subagent_type: '子代理类型', subject: '主题', skill: '技能', name: '名称', timeout: '超时(ms)' };
+const PATH_KEYS = new Set(['file_path', 'notebook_path', 'path']);
+const CODE_KEYS = { content: '写入内容', new_string: '改为', old_string: '原文', command: '命令', script: '脚本', prompt: '提示词' };
+const LANGS = { ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX', mjs: 'JavaScript', cjs: 'JavaScript', rs: 'Rust', py: 'Python', go: 'Go', json: 'JSON', md: 'Markdown', html: 'HTML', css: 'CSS', scss: 'SCSS', sh: 'Shell', bash: 'Shell', ps1: 'PowerShell', toml: 'TOML', yml: 'YAML', yaml: 'YAML', sql: 'SQL', java: 'Java', c: 'C', h: 'C/C++', cpp: 'C++', vue: 'Vue', svelte: 'Svelte' };
+const langOf = (p) => { const m = /\.([A-Za-z0-9]+)$/.exec(String(p || '')); const e = m ? m[1].toLowerCase() : ''; return LANGS[e] || (e ? e.toUpperCase() : ''); };
+
+// JSON 着色：先按 token 切分，再逐段转义，只在 token 外层加标签
+function hiJson(raw) {
+  const re = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+  let out = '', last = 0, m;
+  while ((m = re.exec(raw))) {
+    out += esc(raw.slice(last, m.index));
+    if (m[1]) out += m[2] ? `<span class="j-k">${esc(m[1])}</span>${esc(m[2])}` : `<span class="j-s">${esc(m[1])}</span>`;
+    else if (m[3]) out += `<span class="j-l">${m[3]}</span>`;
+    else out += `<span class="j-n">${esc(m[4])}</span>`;
+    last = re.lastIndex;
+  }
+  return out + esc(raw.slice(last));
+}
+
+function codeBlock(title, text, lang, tone) {
+  const src = String(text ?? '');
+  const lines = src.split('\n');
+  const head = `<div class="code-h"><b>${esc(title)}</b>${lang ? `<span class="badge">${esc(lang)}</span>` : ''}<span class="dim">${lines.length} 行 · ${num(src.length)} 字符</span><span class="sp"></span>${codeCopy(src, title)}</div>`;
+  // 每行一个块级 span，行号靠 CSS 计数器画，不占正文，也不影响复制
+  const body = `<pre class="full">${lines.map((l) => `<span class="l">${esc(l) || ' '}</span>`).join('')}</pre>`;
+  return `<div class="code${tone ? ' ' + tone : ''}">${head}${body}</div>`;
+}
+
+function inputView(obj) {
+  const rows = [], codes = [], rest = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string' && k in CODE_KEYS) { codes.push([k, v]); continue; }
+    if (k in FIELD_LABELS && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) {
+      rows.push([FIELD_LABELS[k], PATH_KEYS.has(k) && v ? cp(v, '路径') : esc(String(v))]);
+      continue;
+    }
+    rest[k] = v;
+  }
+  const lang = langOf(obj.file_path || obj.notebook_path);
+  let html = '<h4>入参</h4>';
+  if (rows.length) html += kv(rows);
+  // 改写类工具的原文 / 改为 加上红绿边，一眼能分清朝哪边是新的
+  for (const [k, v] of codes) html += codeBlock(CODE_KEYS[k], v, k === 'command' ? 'Shell' : lang, k === 'old_string' ? 'del' : k === 'new_string' ? 'add' : '');
+  if (Object.keys(rest).length) html += `<h4>其他字段</h4><pre class="full json">${hiJson(JSON.stringify(rest, null, 2))}</pre>`;
+  if (!rows.length && !codes.length && !Object.keys(rest).length) html += '<div class="dim">没有入参</div>';
+  return html;
+}
+
+// 结果：整块是 JSON 就着色，不是就按纯文本（截断过的必然解析不了，直接走纯文本）
+function resultBlock(b) {
+  if (!b) return rawBlock('结果', b);
+  const title = b.isError ? '结果（失败）' : '结果';
+  const t = b.text.trim();
+  if (!b.truncated && (t.startsWith('{') || t.startsWith('['))) {
+    try { return `<h4>${title} <span class="dim">JSON · ${num(b.length)} 字符</span></h4><pre class="full json">${hiJson(JSON.stringify(JSON.parse(t), null, 2))}</pre>`; }
+    catch { /* 不是合法 JSON，按纯文本 */ }
+  }
+  return rawBlock(title, b);
+}
+
+const rawHtml = (r) => {
+  CODE_BLOBS.length = 0; // 上一个面板的正文已经随 innerHTML 一起没了
+  let obj = null;
+  try { obj = r.input ? JSON.parse(r.input.text) : null; } catch { obj = null; } // 被截断的 JSON 解析不了，退回纯文本
+  const input = obj && typeof obj === 'object' && !Array.isArray(obj) ? inputView(obj) : rawBlock('入参', r.input);
+  return input + resultBlock(r.result);
+};
 
 function showPanel(type, o) {
   const p = $('panel');

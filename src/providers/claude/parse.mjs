@@ -133,9 +133,21 @@ export async function parseFile(file) {
       }
       case 'user': {
         const c = o.message?.content;
+        const human = o.origin?.kind === 'human' || ['typed', 'sdk', 'queued', 'suggestion_accepted'].includes(o.promptSource);
+        const pushPrompt = (text) => {
+          if (o.isMeta || o.isCompactSummary) return;
+          p.prompts.push({
+            // text 是完整原文；preview 供列表行标签用（原文可能几十 KB，不能塞进 title 属性）
+            ts, text, preview: short(text, 200), len: text.length, human,
+            promptSource: o.promptSource ?? null, origin: o.origin?.kind ?? null, turnOrigin: o.turnOrigin ?? null,
+            turnIndex: o.turnPosition?.turnIndex ?? null, promptId: o.promptId ?? null, agentId: o.agentId ?? null,
+          });
+        };
         if (Array.isArray(c)) {
+          let hasResult = false;
           for (const b of c) {
             if (b?.type !== 'tool_result') continue;
+            hasResult = true;
             p.toolResults.set(b.tool_use_id, {
               id: b.tool_use_id, ts, isError: !!b.is_error,
               bytes: JSON.stringify(b.content ?? '').length,
@@ -145,16 +157,15 @@ export async function parseFile(file) {
               denial: o.toolDenialKind ? { kind: o.toolDenialKind, byPerson: !!o.toolDenialByPerson, beforeRun: !!o.toolDenialBeforeRun } : null,
             });
           }
-        } else if (typeof c === 'string') {
-          const human = o.origin?.kind === 'human' || ['typed', 'sdk', 'queued', 'suggestion_accepted'].includes(o.promptSource);
-          if (!o.isMeta && !o.isCompactSummary) {
-            p.prompts.push({
-              // text 是完整原文；preview 供列表行标签用（原文可能几十 KB，不能塞进 title 属性）
-              ts, text: c, preview: short(c, 200), len: c.length, human,
-              promptSource: o.promptSource ?? null, origin: o.origin?.kind ?? null, turnOrigin: o.turnOrigin ?? null,
-              turnIndex: o.turnPosition?.turnIndex ?? null, promptId: o.promptId ?? null, agentId: o.agentId ?? null,
-            });
+          // SDK / 非交互会话把提问放在数组的 text 块里，字符串分支接不到。
+          // 只认真人或 SDK 发起的行：「[Request interrupted by user…]」这类中断标记没有 promptSource，
+          // 不会被算成提问；带 tool_result 的行是工具回传，也不是提问。
+          if (human && !hasResult) {
+            const text = c.filter((b) => b?.type === 'text').map((b) => String(b.text ?? '')).join('\n').trim();
+            if (text) pushPrompt(text);
           }
+        } else if (typeof c === 'string') {
+          pushPrompt(c);
         }
         break;
       }
