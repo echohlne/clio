@@ -114,11 +114,12 @@ export async function parseFile(file) {
         const blocks = Array.isArray(content) ? content : typeof content === 'string' ? [{ type: 'text', text: content }] : [];
         for (const b of blocks) {
           if (!b || typeof b !== 'object') continue;
-          const preview = b.type === 'text' ? short(b.text, 400) : b.type === 'thinking' ? short(b.thinking, 400) : '';
-          const bk = o.apiBlockIndex != null ? `i${o.apiBlockIndex}` : `${b.type}:${preview.slice(0, 80)}:${b.id || ''}`;
+          // 原文整段保留（明细页按需解析，只影响被点开的那一个会话）；去重键仍用压掉空白的短版本
+          const text = b.type === 'text' ? String(b.text ?? '') : b.type === 'thinking' ? String(b.thinking ?? '') : '';
+          const bk = o.apiBlockIndex != null ? `i${o.apiBlockIndex}` : `${b.type}:${short(text, 80)}:${b.id || ''}`;
           if (g.blockKeys.has(bk)) continue;
           g.blockKeys.add(bk);
-          g.blocks.push({ type: b.type, preview, len: b.type === 'text' ? String(b.text ?? '').length : b.type === 'thinking' ? String(b.thinking ?? '').length : 0 });
+          g.blocks.push({ type: b.type, text, len: text.length });
           if (b.type === 'tool_use') {
             g.toolUseIds.push(b.id);
             p.toolUses.set(b.id, {
@@ -148,7 +149,8 @@ export async function parseFile(file) {
           const human = o.origin?.kind === 'human' || ['typed', 'sdk', 'queued', 'suggestion_accepted'].includes(o.promptSource);
           if (!o.isMeta && !o.isCompactSummary) {
             p.prompts.push({
-              ts, text: short(c, 400), len: c.length, human,
+              // text 是完整原文；preview 供列表行标签用（原文可能几十 KB，不能塞进 title 属性）
+              ts, text: c, preview: short(c, 200), len: c.length, human,
               promptSource: o.promptSource ?? null, origin: o.origin?.kind ?? null, turnOrigin: o.turnOrigin ?? null,
               turnIndex: o.turnPosition?.turnIndex ?? null, promptId: o.promptId ?? null, agentId: o.agentId ?? null,
             });

@@ -13,6 +13,19 @@ export function startServer({ providers, roots, port, host }) {
   const usable = providers.filter((p) => p.implemented !== false);
   const entriesOf = (p) => { const dir = roots.get(p.id); return p.available(dir) ? p.list(dir) : []; };
 
+  // 摘要索引：`来源\0文件` -> { fp, summary }。fp 是 provider 给的文件指纹（大小 + 修改时间）。
+  // 列表只要摘要：指纹没变就直接复用，不解析也不组装；变了才重算这一个会话。索引只在内存里，不落盘。
+  const index = new Map();
+
+  async function summarize(p, entry, key) {
+    const fp = p.fingerprint ? p.fingerprint(entry) : null;
+    const hit = fp == null ? null : index.get(key);
+    if (hit && hit.fp === fp) return hit.summary;
+    const summary = assembleSession(await p.load(entry)).summary;
+    if (fp != null) index.set(key, { fp, summary });
+    return summary;
+  }
+
   const describeProviders = () => providers.map((p) => {
     const dir = roots.get(p.id);
     const exists = p.available(dir);
@@ -26,6 +39,15 @@ export function startServer({ providers, roots, port, host }) {
     res.end(buf);
   }
 
+  const findEntry = (id, source) => {
+    for (const p of usable) {
+      if (source && p.id !== source) continue;
+      const e = entriesOf(p).find((x) => x.id === id);
+      if (e) return { p, e };
+    }
+    return null;
+  };
+
   const server = http.createServer(async (req, res) => {
     try {
       const u = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -35,32 +57,44 @@ export function startServer({ providers, roots, port, host }) {
         const t0 = Date.now();
         const sessions = [];
         const errors = [];
+        const seen = new Set();
+        let reused = 0;
         for (const p of usable) {
           for (const e of entriesOf(p)) {
-            try { sessions.push(assembleSession(await p.load(e))); }
+            const key = `${p.id}\0${e.file}`;
+            seen.add(key);
+            try {
+              const before = index.get(key);
+              sessions.push(await summarize(p, e, key));
+              if (before && index.get(key) === before) reused++;
+            }
             catch (err) { errors.push({ source: p.id, file: e.file, error: String(err?.message || err) }); }
           }
         }
-        sessions.sort((a, b) => (b.summary.start ?? 0) - (a.summary.start ?? 0));
+        for (const k of [...index.keys()]) if (!seen.has(k)) index.delete(k); // 会话文件没了就丢掉
+        sessions.sort((a, b) => (b.start ?? 0) - (a.start ?? 0));
         return send(res, 200, JSON.stringify({
           root: roots.get(usable[0]?.id) ?? null,
           home: os.homedir(),
           ms: Date.now() - t0,
+          reused,
           providers: describeProviders(),
           errors,
-          sessions: sessions.map((s) => s.summary),
+          sessions,
         }));
       }
       if (u.pathname === '/api/session') {
-        const id = u.searchParams.get('id');
-        const source = u.searchParams.get('source');
-        for (const p of usable) {
-          if (source && p.id !== source) continue;
-          const e = entriesOf(p).find((x) => x.id === id);
-          if (!e) continue;
-          return send(res, 200, JSON.stringify(assembleSession(await p.load(e))));
-        }
-        return send(res, 404, JSON.stringify({ error: 'session not found' }));
+        const hit = findEntry(u.searchParams.get('id'), u.searchParams.get('source'));
+        if (!hit) return send(res, 404, JSON.stringify({ error: 'session not found' }));
+        return send(res, 200, JSON.stringify(assembleSession(await hit.p.load(hit.e))));
+      }
+      if (u.pathname === '/api/raw') {
+        const toolUseId = u.searchParams.get('toolUseId');
+        if (!toolUseId) return send(res, 400, JSON.stringify({ error: 'toolUseId required' }));
+        const hit = findEntry(u.searchParams.get('id'), u.searchParams.get('source'));
+        if (!hit) return send(res, 404, JSON.stringify({ error: 'session not found' }));
+        if (!hit.p.raw) return send(res, 501, JSON.stringify({ error: '该来源不支持按需读取原文' }));
+        return send(res, 200, JSON.stringify(await hit.p.raw(hit.e, { toolUseId })));
       }
       send(res, 404, JSON.stringify({ error: 'not found' }));
     } catch (e) {

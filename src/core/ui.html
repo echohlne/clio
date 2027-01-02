@@ -6,93 +6,107 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root, [data-theme="dark"] {
-  --bg: #0e1116; --panel: #161b22; --panel2: #1c232c; --line: #2a323d; --line2: #465364; --line-soft: #1f2630;
-  --text: #d7dee7; --dim: #8b96a5; --hover: #1a212a; --sel: #1f2a3a; --sunken: #0f141a; --gap: #2b3440;
+  --bg: #0b0e14; --bg-grad: radial-gradient(1100px 520px at 12% -8%, rgba(109,124,255,.17), transparent 62%), radial-gradient(900px 460px at 96% -6%, rgba(52,208,165,.10), transparent 58%);
+  --panel: #121722; --panel2: #182030; --line: #232c3d; --line2: #3b4861; --line-soft: #1b2231;
+  --text: #e7ecf4; --dim: #8a97ab; --hover: #1a2233; --sel: #1e2a44; --sunken: #0c1118; --gap: #2b3444;
   --note-bg: #221a0c; --note-line: #5a4520; --note-text: #f0d49a;
-  --llm: #4c8dff; --tool: #2fbf71; --read: #2a8f8f; --err: #f0554d; --deny: #f2a33a; --prompt: #b07cff; --sys: #6b7684;
-  --tk-cr: #3b5b8c; --tk-cc: #7fb2ff; --tk-in: #c9d4e3; --tk-out: #ffb454; --cum-fill: rgba(76, 141, 255, .18);
+  --llm: #5b8cff; --tool: #34c27b; --read: #2aa39a; --err: #f2554d; --deny: #f5a524; --prompt: #b583ff; --sys: #6f7b8c;
+  --tk-cr: #3b5b8c; --tk-cc: #7fb2ff; --tk-in: #c9d4e3; --tk-out: #ffb454; --cum-fill: rgba(91, 140, 255, .2);
+  --accent: #6f7dff; --accent-2: #34d0a5; --accent-ink: #a9b4ff; --on-accent: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.35); --shadow: 0 1px 2px rgba(0,0,0,.35), 0 10px 28px rgba(0,0,0,.28);
+  --radius: 10px; --radius-sm: 7px;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
-  --hh: 44px; /* 顶栏高度：表头与吸顶工具栏都按它定位 */
+  --hh: 52px; /* 顶栏高度：表头与吸顶工具栏都按它定位 */
 }
 [data-theme="light"] {
-  --bg: #f6f8fa; --panel: #ffffff; --panel2: #f0f3f6; --line: #d0d7de; --line2: #9aa4b0; --line-soft: #e6eaef;
-  --text: #1f2328; --dim: #59636e; --hover: #eef2f7; --sel: #dde8fb; --sunken: #f6f8fa; --gap: #d5dce3;
+  --bg: #f4f6fb; --bg-grad: radial-gradient(1100px 520px at 12% -8%, rgba(76,94,247,.11), transparent 62%), radial-gradient(900px 460px at 96% -6%, rgba(15,157,122,.09), transparent 58%);
+  --panel: #ffffff; --panel2: #f2f5fa; --line: #dde4ee; --line2: #b3bfd0; --line-soft: #ecf0f6;
+  --text: #151d2b; --dim: #5d697b; --hover: #f0f4fa; --sel: #e2eaff; --sunken: #f5f7fb; --gap: #d5dce6;
   --note-bg: #fff8e5; --note-line: #e3c66a; --note-text: #6b4e00;
   --llm: #2f6feb; --tool: #1a9e57; --read: #17807f; --err: #d1242f; --deny: #bf8700; --prompt: #8250df; --sys: #6b7684;
   --tk-cr: #6f9bd8; --tk-cc: #2f6feb; --tk-in: #57606a; --tk-out: #d4760a; --cum-fill: rgba(47, 111, 235, .16);
+  --accent: #4c5ef7; --accent-2: #0f9d7a; --accent-ink: #4250e0; --on-accent: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(16,24,40,.06); --shadow: 0 1px 2px rgba(16,24,40,.06), 0 10px 28px rgba(16,24,40,.08);
 }
-* { box-sizing: border-box; }
-html { margin: 0; background: var(--bg); }
-body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
-button, select, input { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; }
-button { cursor: pointer; } button:hover { border-color: var(--line2); }
-button:disabled { cursor: default; opacity: .55; } button:disabled:hover { border-color: var(--line); }
-header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; height: var(--hh); border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
-header h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+html { margin: 0; background: var(--bg-grad), var(--bg); background-attachment: fixed; }
+body { margin: 0; min-height: 100vh; background: transparent; color: var(--text); font: 13px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, select, input { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 10px; transition: border-color .15s, background .15s; }
+button { cursor: pointer; } button:hover { border-color: var(--line2); background: var(--hover); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:disabled { cursor: default; opacity: .5; } button:disabled:hover { border-color: var(--line); background: var(--panel2); }
+header { display: flex; align-items: center; gap: 12px; padding: 0 16px; height: var(--hh); border-bottom: 1px solid var(--line); background: var(--panel); background: color-mix(in srgb, var(--panel) 84%, transparent); backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 5; }
+header h1 { display: flex; align-items: center; gap: 9px; font-size: 15px; margin: 0; font-weight: 700; letter-spacing: .2px; }
+header h1::before { content: ''; width: 18px; height: 18px; border-radius: 6px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 2px 8px rgba(0,0,0,.25); }
 header .root { color: var(--dim); font-family: var(--mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .dim { color: var(--dim); }
-.wrap { padding: 12px 14px 40px; }
+.wrap { padding: 14px 16px 48px; }
 table { border-collapse: collapse; width: 100%; }
-th, td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
-th { color: var(--dim); font-weight: 500; position: sticky; top: var(--hh); background: var(--bg); cursor: pointer; user-select: none; z-index: 2; }
+th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+th { color: var(--dim); font-weight: 500; font-size: 12px; position: sticky; top: var(--hh); background: var(--bg); cursor: pointer; user-select: none; z-index: 2; }
 tr.sess:hover td { background: var(--hover); cursor: pointer; }
-td.title { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+td.title { max-width: 300px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 td.dir { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
 td.r, th.r { text-align: right; }
-.badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 17px; border: 1px solid var(--line); color: var(--dim); }
+.badge { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 17px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); }
 .warn { color: var(--deny); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.card .k { color: var(--dim); font-size: 11px; } .card .v { font-size: 17px; font-family: var(--mono); margin-top: 2px; } .card .s { color: var(--dim); font-size: 11px; }
-.note { border: 1px solid var(--note-line); background: var(--note-bg); color: var(--note-text); border-radius: 6px; padding: 7px 10px; margin: 8px 0; font-size: 12px; }
-.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; }
+.card { position: relative; overflow: hidden; background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line); border-radius: var(--radius); padding: 11px 13px 12px; box-shadow: var(--shadow-sm); }
+.card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); opacity: .9; }
+.card .k { color: var(--dim); font-size: 11.5px; } .card .v { font-size: 20px; font-family: var(--mono); font-weight: 600; letter-spacing: -.3px; margin: 3px 0 2px; } .card .s { color: var(--dim); font-size: 11px; }
+.note { border: 1px solid var(--note-line); background: var(--note-bg); color: var(--note-text); border-radius: var(--radius); padding: 8px 12px; margin: 10px 0; font-size: 12px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 .toolbar label { color: var(--dim); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
-.chip { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1px 9px; cursor: pointer; font-size: 12px; }
-.chip:hover { border-color: var(--line2); }
-.sec { margin: 10px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-.sec-h { display: flex; align-items: center; gap: 10px; padding: 6px 10px; }
+.chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; cursor: pointer; font-size: 12px; transition: border-color .15s, background .15s; }
+.chip:hover { border-color: var(--accent); background: var(--hover); }
+.chip b { color: var(--accent-ink); }
+.sec { margin: 12px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-sm); overflow: hidden; }
+.sec-h { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.sec-h b { font-size: 13.5px; }
 .sec-h b, .sec-h button { white-space: nowrap; }
 .sec-h button { margin-left: 0; }
 .sec-h .sp { flex: 1; }
 .files-wrap { max-height: 232px; overflow: auto; border-top: 1px solid var(--line); }
-table.files th { position: sticky; top: 0; background: var(--panel2); cursor: pointer; padding: 3px 8px; font-size: 12px; }
-table.files td { padding: 3px 8px; font-size: 12px; }
+table.files th { position: sticky; top: 0; background: var(--panel2); cursor: pointer; padding: 4px 10px; font-size: 12px; }
+table.files td { padding: 4px 10px; font-size: 12px; }
 td.fp { max-width: 460px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
 tr.frow:hover td { background: var(--hover); cursor: pointer; }
-.tab { padding: 1px 9px; border-radius: 12px; font-size: 12px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; }
-.tab.on { border-color: var(--llm); color: var(--text); }
+.tab { padding: 2px 11px; border-radius: 999px; font-size: 12px; background: var(--panel2); border: 1px solid var(--line); cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.tab:hover { border-color: var(--line2); }
+.tab.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tab:disabled { opacity: .5; cursor: default; }
 .hint { cursor: help; border-bottom: 1px dotted var(--dim); }
-.chart-wrap { padding: 6px 10px 8px; }
+.chart-wrap { padding: 8px 12px 10px; }
 .chart-wrap svg { display: block; }
-.chart-wrap .rd { font: 12px var(--mono); color: var(--dim); min-height: 18px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-wrap .rd { font: 12px var(--mono); color: var(--dim); min-height: 18px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plot { fill: var(--sunken); }
 .f-cr { fill: var(--tk-cr); } .f-cc { fill: var(--tk-cc); } .f-in { fill: var(--tk-in); } .f-out { fill: var(--tk-out); }
-.f-cum { fill: var(--cum-fill); stroke: var(--llm); stroke-width: 1.5; }
-.f-gap { fill: var(--gap); opacity: .55; }
+.f-cum { fill: var(--cum-fill); stroke: var(--llm); stroke-width: 1.5; stroke-linejoin: round; }
+.f-gap { fill: var(--gap); opacity: .5; }
 .axl { font: 10px var(--mono); fill: var(--dim); }
 .hov { stroke: var(--text); stroke-width: 1; }
-.toolbar.sticky { margin: 10px 0 0; padding: 8px 0; }
-@media (min-width: 900px) { .toolbar.sticky { position: sticky; top: var(--hh); z-index: 4; background: var(--bg); border-bottom: 1px solid var(--line); } }
+.toolbar.sticky { margin: 12px 0 0; padding: 8px 0; }
+@media (min-width: 900px) { .toolbar.sticky { position: sticky; top: var(--hh); z-index: 4; background: var(--bg); background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); } }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; align-items: start; }
-.wf { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow-x: auto; }
+.wf { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-x: auto; box-shadow: var(--shadow-sm); }
 .wf-inner { min-width: 100%; position: relative; }
 .backdrop { position: absolute; top: 0; bottom: 0; left: 338px; right: 272px; pointer-events: none; }
-.gapband { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--gap) 0 2px, transparent 2px 6px); opacity: .8; }
+.gapband { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--gap) 0 2px, transparent 2px 6px); opacity: .7; }
 .tlabel { position: absolute; top: 6px; font: 10px var(--mono); color: var(--dim); padding-left: 3px; white-space: nowrap; }
 .row, .lane { display: grid; grid-template-columns: 330px minmax(240px, 1fr) 78px 112px 74px; align-items: center; }
-.row { height: 22px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
+.row { height: 23px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
 .row:hover { background: var(--hover); } .row.sel { background: var(--sel); }
-.lane { height: 28px; background: var(--panel2); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); font-weight: 600; }
+.lane { height: 30px; background: var(--panel2); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); font-weight: 600; }
 .lane .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 6px; }
-.ico { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: baseline; }
+.ico { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: baseline; }
 .ico.llm { background: var(--llm); } .ico.tool { background: var(--tool); } .ico.read { background: var(--read); } .ico.err { background: var(--err); }
 .ico.deny { background: var(--deny); } .ico.prompt { background: var(--prompt); } .ico.sys { background: var(--sys); } .ico.fold { background: transparent; border: 1px solid var(--dim); }
-.track { position: relative; height: 22px; margin: 0 8px; }
+.track { position: relative; height: 23px; margin: 0 8px; }
 .track .grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-soft); }
-.bar { position: absolute; top: 6px; height: 10px; border-radius: 2px; min-width: 2px; }
+.bar { position: absolute; top: 6px; height: 11px; border-radius: 3px; min-width: 2px; box-shadow: inset 0 1px 0 rgba(255,255,255,.22); }
 .bar.llm { background: var(--llm); } .bar.tool { background: var(--tool); } .bar.read { background: var(--read); } .bar.err { background: var(--err); } .bar.deny { background: var(--deny); }
 .bar.pending { outline: 1px dashed var(--deny); outline-offset: 1px; }
 .bar.async { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.35) 0 3px, transparent 3px 6px); }
@@ -108,34 +122,49 @@ tr.frow:hover td { background: var(--hover); cursor: pointer; }
 .row > .cell:nth-child(5), .lane > .cell:nth-child(5) { right: 0; }
 .row:hover > .lbl, .row:hover > .cell { background: var(--hover); }
 .row.sel > .lbl, .row.sel > .cell { background: var(--sel); }
+.row.sel > .lbl { box-shadow: inset 2px 0 0 var(--accent); }
 .tok { display: flex; justify-content: flex-end; gap: 5px; align-items: center; }
-.tokbar { display: flex; width: 46px; height: 6px; border-radius: 2px; overflow: hidden; background: var(--sunken); }
+.tokbar { display: flex; width: 46px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--sunken); }
 .tokbar i { display: block; height: 100%; }
 .tk-cr { background: var(--tk-cr); } .tk-cc { background: var(--tk-cc); } .tk-in { background: var(--tk-in); } .tk-out { background: var(--tk-out); }
-aside { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 10px 12px; position: sticky; top: 50px; max-height: calc(100vh - 70px); overflow: auto; }
-aside h3 { margin: 0 0 6px; font-size: 13px; } aside h4 { margin: 12px 0 4px; font-size: 12px; color: var(--dim); font-weight: 500; }
-aside pre { background: var(--sunken); border: 1px solid var(--line); border-radius: 4px; padding: 8px; white-space: pre-wrap; word-break: break-all; font: 11.5px/1.5 var(--mono); margin: 4px 0; max-height: 260px; overflow: auto; }
-aside table td, aside table th { padding: 2px 6px; border: 0; word-break: break-word; } aside table th { position: static; }
+aside { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 12px 14px; position: sticky; top: calc(var(--hh) + 10px); max-height: calc(100vh - var(--hh) - 24px); overflow: auto; box-shadow: var(--shadow-sm); }
+aside h3 { margin: 0 0 8px; font-size: 13.5px; } aside h4 { margin: 14px 0 5px; font-size: 11.5px; color: var(--dim); font-weight: 600; letter-spacing: .3px; }
+aside pre { background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; white-space: pre-wrap; word-break: break-all; font: 11.5px/1.5 var(--mono); margin: 4px 0; max-height: 260px; overflow: auto; }
+aside pre.full { max-height: 420px; }
+aside table td, aside table th { padding: 3px 8px; border: 0; word-break: break-word; } aside table th { position: static; }
 .legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--dim); font-size: 11.5px; }
-.legend span i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
-.empty { padding: 40px; text-align: center; color: var(--dim); }
+.legend span i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; }
+.empty { padding: 44px 20px; text-align: center; color: var(--dim); border: 1px dashed var(--line); border-radius: var(--radius); background: var(--panel); margin: 12px 0; }
 .back { margin-right: 4px; }
-.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
-.scard { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
-.scard:hover { border-color: var(--line2); background: var(--hover); }
-.scard .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.grp { margin-top: 14px; }
+.grp-h { display: flex; align-items: center; gap: 10px; padding: 6px 2px 8px; }
+.grp-h b { font-size: 13px; }
+.grp-h .sp { flex: 1; }
+tr.grp-row > td { padding: 0; background: transparent; }
+tr.grp-row .grp-h { padding: 12px 10px 6px; }
+.scard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow-sm); transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease, background .12s ease; }
+.scard:hover { border-color: var(--accent); background: var(--hover); transform: translateY(-1px); box-shadow: var(--shadow); }
+.scard .t { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scard .m { color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kpis { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12px; color: var(--dim); }
+.kpis { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; font-size: 12px; color: var(--dim); }
 .kpis b { color: var(--text); font-family: var(--mono); font-weight: 600; margin-right: 3px; }
-.act-bars { display: flex; align-items: stretch; gap: 2px; height: 108px; padding: 8px 10px 6px; }
-.act-col { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
-.act-bar { flex: 1; display: flex; align-items: flex-end; }
-.act-bar i { display: block; width: 100%; background: var(--llm); border-radius: 2px 2px 0 0; min-height: 1px; opacity: .8; }
-.act-col.zero .act-bar i { opacity: .25; }
+.kpis span:first-child b { color: var(--accent-ink); }
+.act-bars { display: flex; align-items: stretch; gap: 3px; height: 112px; padding: 10px 12px 6px; }
+.act-col { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; border-radius: 4px; transition: background .12s; }
+.act-col:hover { background: var(--hover); }
+.act-bar { flex: 1; display: flex; align-items: flex-end; padding: 0 1px; }
+.act-bar i { display: block; width: 100%; background: linear-gradient(180deg, var(--llm), var(--accent)); border-radius: 3px 3px 0 0; min-height: 2px; opacity: .9; }
+.act-col.zero .act-bar i { opacity: .22; }
 .act-col:hover .act-bar i { opacity: 1; }
-.act-col.on .act-bar i { background: var(--tool); opacity: 1; }
-.act-col span { height: 12px; margin-top: 3px; font: 10px var(--mono); color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; }
+.act-col.on .act-bar i { background: linear-gradient(180deg, var(--tool), var(--accent-2)); opacity: 1; }
+.act-col span { height: 12px; margin-top: 4px; font: 10px var(--mono); color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; }
 .srcs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.copy { cursor: copy; border-bottom: 1px dashed transparent; transition: color .12s, border-color .12s; }
+.copy:hover { color: var(--text); border-bottom-color: var(--accent); }
+.copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 12px); padding: 7px 14px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; z-index: 20; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
 <script>
 // 尽早定主题，避免首屏闪一下；没有存过就跟随系统
@@ -154,6 +183,7 @@ try {
   <button id="refresh">刷新</button>
 </header>
 <div class="wrap" id="app"><div class="empty">加载中…</div></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -168,11 +198,48 @@ const dayKey = (ts) => { const d = new Date(ts); const p = (n) => String(n).padS
 const shortModel = (m) => String(m || '?').replace(/^(claude-|gpt-|codex-)/, '').replace(/-\d{8}$/, '');
 const laneTok = (id) => state.detail?.summary.tokensByLane[id] || { total: 0, cost: 0, requests: 0 };
 
-const state = { sessions: [], root: '', home: '', providers: [], source: 'all', day: null, metric: 'cost', sortKey: 'start', sortDir: -1, view: 'cards', q: '', detail: null, order: 'time', filter: 'all', fold: true, squeeze: true, showSys: false, zoom: 1, focus: null, collapsed: new Set(), openFolds: new Set(), sel: null, fileSort: { key: 'calls', dir: -1 }, filesOpen: true, hot: 'slow', chartOpen: true };
+// 列表分组：按会话开始时刻归入四档，每组默认只显示前 10 条，点「展开全部」才铺开
+const GROUP_LIMIT = 10;
+const GROUPS = [['today', '今天'], ['week', '本周'], ['month', '本月'], ['older', '更早']];
+
+const state = { sessions: [], root: '', home: '', providers: [], source: 'all', day: null, metric: 'tok', sortKey: 'start', sortDir: -1, view: 'cards', q: '', detail: null, order: 'time', filter: 'all', fold: true, squeeze: true, showSys: false, zoom: 1, focus: null, collapsed: new Set(), openFolds: new Set(), openGroups: new Set(), sel: null, fileSort: { key: 'calls', dir: -1 }, filesOpen: true, hot: 'slow', chartOpen: true };
 
 const srcLabel = (id) => state.providers.find((p) => p.id === id)?.label || id;
 const inScope = (s) => state.source === 'all' || s.source === state.source;
 const multiSource = () => state.providers.filter((p) => p.implemented).length > 1;
+
+// 可复制文本：点一下复制完整值（列表里显示的可能是缩写），复制后弹提示
+const cp = (text, label, show) => (text ? `<span class="copy" role="button" tabindex="0" data-copy="${esc(text)}" data-label="${label}" title="点击复制${label}：${esc(text)}">${esc(show ?? text)}</span>` : '—');
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  if (!t) return;
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
+}
+async function copyText(text, label) {
+  const s = String(text ?? '');
+  let ok = false;
+  try { await navigator.clipboard.writeText(s); ok = true; }
+  catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = s; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    ta.remove();
+  }
+  toast(ok ? `已复制${label ? ' ' + label : ''}` : '复制失败，请手动选中复制');
+}
+// 捕获阶段拦截：点复制区域时不要触发外层卡片 / 行的跳转
+const onCopy = (ev) => {
+  const el = ev.target && ev.target.closest ? ev.target.closest('[data-copy]') : null;
+  if (!el) return;
+  if (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
+  ev.preventDefault(); ev.stopPropagation();
+  copyText(el.dataset.copy, el.dataset.label || '');
+};
+document.addEventListener('click', onCopy, true);
+document.addEventListener('keydown', onCopy, true);
 
 async function api(path) { const r = await fetch(path); if (!r.ok) throw new Error(await r.text()); return r.json(); }
 
@@ -210,25 +277,27 @@ function overviewCards() {
   </div>`;
 }
 
-// 近 30 天活动：按会话开始时刻归入当天；点某一天只看那天的会话，再点一次取消
+// 近 30 天活动：按会话开始时刻归入当天；点某一天只看那天的会话，再点一次取消。
+// 只看 token 与会话数：成本是按 token 结构分摊出来的推测值，不适合在这里当趋势看。
 function activityDays() {
   const out = [];
   const today = new Date(); today.setHours(0, 0, 0, 0);
   for (let i = 29; i >= 0; i--) {
     const d = new Date(today); d.setDate(today.getDate() - i);
-    out.push({ day: dayKey(d.getTime()), label: `${d.getMonth() + 1}-${d.getDate()}`, n: 0, cost: 0, tok: 0 });
+    out.push({ day: dayKey(d.getTime()), label: `${d.getMonth() + 1}-${d.getDate()}`, n: 0, tok: 0 });
   }
   const byDay = new Map(out.map((b) => [b.day, b]));
   for (const s of state.sessions) {
     if (!inScope(s) || !s.start) continue;
     const b = byDay.get(dayKey(s.start));
     if (!b) continue;
-    b.n++; b.cost += num(s.cost?.totalCostUSD); b.tok += num(s.tokens?.total);
+    b.n++; b.tok += num(s.tokens?.total);
   }
   return out;
 }
-const metricVal = (b) => (state.metric === 'cost' ? b.cost : state.metric === 'tok' ? b.tok : b.n);
-const metricFmt = (v) => (state.metric === 'cost' ? fmtCost(v) : state.metric === 'tok' ? fmtTok(v) : v + ' 个会话');
+const METRICS = [['tok', 'token'], ['n', '会话数']];
+const metricVal = (b) => (state.metric === 'n' ? b.n : b.tok);
+const metricFmt = (v) => (state.metric === 'n' ? v + ' 个会话' : fmtTok(v));
 
 function activityBlock() {
   const days = activityDays();
@@ -240,10 +309,10 @@ function activityBlock() {
     : `按会话开始时刻归入当天 · 30 天合计 ${metricFmt(total)} · 峰值 ${peak.label} ${metricFmt(metricVal(peak))}`;
   return `<div class="sec">
     <div class="sec-h"><b>近 30 天活动</b>
-      ${[['cost', '成本'], ['tok', 'token'], ['n', '会话数']].map(([k, l]) => `<button class="tab${state.metric === k ? ' on' : ''}" data-metric="${k}">${l}</button>`).join('')}
+      ${METRICS.map(([k, l]) => `<button class="tab${state.metric === k ? ' on' : ''}" data-metric="${k}">${l}</button>`).join('')}
       <span class="sp"></span><span class="dim" id="act-rd">${esc(rd)}</span>
     </div>
-    <div class="act-bars">${days.map((b, i) => `<div class="act-col${state.day === b.day ? ' on' : ''}${metricVal(b) ? '' : ' zero'}" data-day="${b.day}" data-label="${b.label}" title="${b.label} · ${fmtCost(b.cost)} · ${fmtTok(b.tok)} token · ${b.n} 个会话">
+    <div class="act-bars">${days.map((b, i) => `<div class="act-col${state.day === b.day ? ' on' : ''}${metricVal(b) ? '' : ' zero'}" data-day="${b.day}" data-label="${b.label}" title="${b.label} · ${fmtTok(b.tok)} token · ${b.n} 个会话">
       <div class="act-bar"><i style="height:${(metricVal(b) / max * 100).toFixed(1)}%"></i></div>
       <span>${i % 5 === 0 || i === days.length - 1 ? b.label : ''}</span></div>`).join('')}</div>
   </div>`;
@@ -263,8 +332,17 @@ function renderList() {
   const th = (k, label, r) => `<th class="${r ? 'r' : ''}" data-k="${k}">${label}${state.sortKey === k ? (state.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
   const sorts = [['start', '开始时间'], ['cost', '官方成本'], ['tokens', 'token'], ['llm', '请求数'], ['tools', '工具数'], ['subs', '子代理'], ['wall', '跨度']];
   const srcBadge = (s) => (multiSource() ? `<span class="badge">${esc(srcLabel(s.source))}</span>` : '');
+  // 分组：按会话开始时刻归入 今天 / 本周 / 本月 / 更早，每组默认只显示前 10 条，可展开。
+  // 分组只决定显示范围，不改排序：组内仍按当前排序，截断后留下的正是每组排最前的那几条。
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const weekStart = new Date(today); weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const groupKey = (s) => { const t = num(s.start); return t >= today.getTime() ? 'today' : t >= weekStart.getTime() ? 'week' : t >= monthStart.getTime() ? 'month' : 'older'; };
+  const groups = GROUPS.map(([k, label]) => ({ k, label, all: rows.filter((s) => groupKey(s) === k) })).filter((g) => g.all.length);
+  for (const g of groups) g.shown = state.openGroups.has(g.k) ? g.all : g.all.slice(0, GROUP_LIMIT);
+  const groupHead = (g) => `<div class="grp-h"><b>${g.label}</b><span class="dim" title="按会话开始时刻分组；顶部汇总卡按最后活动时刻统计，两者口径不同">${g.all.length} 个会话${g.shown.length < g.all.length ? ` · 只显示前 ${g.shown.length} 条` : ''}</span><span class="sp"></span>${g.all.length > GROUP_LIMIT ? `<button class="tab" data-grp="${g.k}">${state.openGroups.has(g.k) ? '收起' : `展开全部 ${g.all.length} 个`}</button>` : ''}</div>`;
   // 卡片：三行——标题 / 时间·目录 / 成本·token·跨度。只在值得注意时才加徽标（失败、覆盖偏低、有子代理）
-  const cards = rows.map((s) => {
+  const cardHtml = (list) => list.map((s) => {
     const tk = s.tokens || {};
     const cov = s.coverage;
     const subs = s.subagents + s.workflowAgents;
@@ -276,7 +354,7 @@ function renderList() {
     ].join('');
     return `<div class="scard" data-id="${esc(s.id)}" data-src="${esc(s.source)}">
       <div class="t" title="${esc(s.title)}">${esc(s.title)}</div>
-      <div class="m"><span class="num">${fmtTime(s.start)}</span> · <span title="${esc(s.cwd)}">${esc(dirShort(s))}</span></div>
+      <div class="m"><span class="num">${fmtTime(s.start)}</span> · ${cp(s.cwd || s.project, '工作目录', dirShort(s))}</div>
       <div class="kpis">
         <span><b>${fmtCost(s.cost?.totalCostUSD)}</b>成本</span>
         <span><b>${fmtTok(tk.total)}</b>token</span>
@@ -284,15 +362,16 @@ function renderList() {
         ${badges}
       </div>
     </div>`;
-  }).join('') || '<div class="empty">没有匹配的会话</div>';
+  }).join('');
+  const cols = 10 + (multiSource() ? 1 : 0);
   const table = `<table>
       <thead><tr>${th('start', '开始')}${th('title', '标题')}${th('cwd', '目录')}${th('cost', '官方成本', 1)}${th('tokens', 'token', 1)}${th('llm', '请求', 1)}${th('tools', '工具', 1)}${th('subs', '子代理', 1)}${th('wall', '跨度', 1)}<th class="r">覆盖</th>${multiSource() ? '<th>来源</th>' : ''}</tr></thead>
-      <tbody>${rows.map((s) => {
+      ${groups.map((g) => `<tbody><tr class="grp-row"><td colspan="${cols}">${groupHead(g)}</td></tr>${g.shown.map((s) => {
         const cov = s.coverage == null ? '<span class="dim">—</span>' : `<span class="${s.coverage < 0.9 ? 'warn' : ''}">${(s.coverage * 100).toFixed(0)}%</span>`;
         return `<tr class="sess" data-id="${esc(s.id)}" data-src="${esc(s.source)}">
           <td class="num">${fmtTime(s.start)}</td>
           <td class="title" title="${esc(s.title)}">${esc(s.title)}</td>
-          <td class="dir dim" title="${esc(s.cwd)}">${esc(dirShort(s))}</td>
+          <td class="dir dim">${cp(s.cwd || s.project, '工作目录', dirShort(s))}</td>
           <td class="r num">${fmtCost(s.cost?.totalCostUSD)}</td>
           <td class="r num" title="in ${s.tokens.input} / out ${s.tokens.output} / cacheRead ${s.tokens.cacheRead} / cacheCreate ${s.tokens.cacheCreate}">${fmtTok(s.tokens.total)}</td>
           <td class="r num">${s.llmRequests}</td>
@@ -301,8 +380,9 @@ function renderList() {
           <td class="r num">${fmtDur(s.wallMs)}</td>
           <td class="r num">${cov}</td>
           ${multiSource() ? `<td class="dim">${esc(srcLabel(s.source))}</td>` : ''}</tr>`;
-      }).join('')}</tbody>
+      }).join('')}</tbody>`).join('')}
     </table>`;
+  const cards = groups.length ? groups.map((g) => `<div class="grp">${groupHead(g)}<div class="sgrid">${cardHtml(g.shown)}</div></div>`).join('') : '<div class="empty">没有匹配的会话</div>';
   const filtered = q || state.day || state.source !== 'all';
   const sources = state.providers.length > 1 ? `<span class="srcs"><span class="dim">来源</span>
       <button class="tab${state.source === 'all' ? ' on' : ''}" data-pick="all">全部</button>
@@ -319,7 +399,7 @@ function renderList() {
       <button class="tab${state.view === 'cards' ? ' on' : ''}" data-view="cards">卡片</button><button class="tab${state.view === 'table' ? ' on' : ''}" data-view="table">表格</button>
       ${filtered ? `<span class="dim">${rows.length} / ${state.sessions.length} 个会话</span>` : ''}
     </div>
-    ${state.view === 'table' ? table : `<div class="sgrid">${cards}</div>`}`;
+    ${state.view === 'table' ? (groups.length ? table : '<div class="empty">没有匹配的会话</div>') : cards}`;
   $('q').oninput = (e) => { state.q = e.target.value; const p = e.target.selectionStart; renderList(); const n = $('q'); n.focus(); n.setSelectionRange(p, p); };
   $('sort').onchange = (e) => { state.sortKey = e.target.value; renderList(); };
   $('dir').onclick = () => { state.sortDir *= -1; renderList(); };
@@ -334,6 +414,7 @@ function renderList() {
     el.onmouseleave = () => { if (rd) rd.textContent = rdDefault; };
   });
   document.querySelectorAll('th[data-k]').forEach((el) => el.onclick = () => { const k = el.dataset.k; if (state.sortKey === k) state.sortDir *= -1; else { state.sortKey = k; state.sortDir = -1; } renderList(); });
+  document.querySelectorAll('[data-grp]').forEach((el) => el.onclick = () => { const k = el.dataset.grp; state.openGroups.has(k) ? state.openGroups.delete(k) : state.openGroups.add(k); renderList(); });
   document.querySelectorAll('tr.sess, .scard').forEach((el) => el.onclick = () => openSession(el.dataset.id, el.dataset.src));
 }
 
@@ -421,7 +502,7 @@ function renderDetail() {
   else if (cov < 0.9) covNote = `<div class="note">本文件只覆盖官方计费 token 的 <b>${(cov * 100).toFixed(0)}%</b>。官方成本按会话全生命周期累计（起点 ${fmtTime(s.costStateStart)}），而文件从 ${fmtTime(s.start)} 才开始——更早的请求不在文件里。逐请求成本只在这 ${(cov * 100).toFixed(0)}% 的范围内分摊。</div>`;
   else if (cov > 1.02) covNote = `<div class="note">文件里的 token 比官方快照多 ${((cov - 1) * 100).toFixed(0)}%，说明成本快照早于文件末尾；逐请求成本按快照总额分摊，会略偏低。</div>`;
   $('app').innerHTML = `
-    <div class="toolbar"><button class="back" id="back">← 会话列表</button><b>${esc(s.title)}</b><span class="dim">${esc(srcLabel(s.source))} · ${esc(s.cwd || '')}${s.gitBranch ? ' · ' + esc(s.gitBranch) : ''} · v${esc(s.version || '?')} · ${esc(s.entrypoint || '')} · ${esc(s.id)}</span></div>
+    <div class="toolbar"><button class="back" id="back">← 会话列表</button><b>${esc(s.title)}</b><span class="dim">${esc(srcLabel(s.source))} · ${cp(s.cwd, '工作目录')}${s.gitBranch ? ' · ' + esc(s.gitBranch) : ''} · v${esc(s.version || '?')} · ${esc(s.entrypoint || '')} · ${cp(s.id, '会话 id')}</span></div>
     <div class="cards">
       <div class="card"><div class="k">官方成本 · 跨度</div><div class="v">${fmtCost(s.cost?.totalCostUSD)}</div><div class="s">${s.cost ? 'API ' + fmtDur(s.cost.totalAPIDuration) + ' · 工具 ' + fmtDur(s.cost.totalToolDuration) : '无快照'} · 跨度 ${fmtDur(s.wallMs)}</div></div>
       <div class="card"><div class="k">文件内 token</div><div class="v">${fmtTok(s.tokens.total)}</div><div class="s">覆盖 ${cov == null ? '—' : (cov * 100).toFixed(0) + '%'} · 缓存读 ${fmtTok(s.tokens.cacheRead)} / 写 ${fmtTok(s.tokens.cacheCreate)} · 输出 ${fmtTok(s.tokens.output)}</div></div>
@@ -669,7 +750,7 @@ function renderWaterfall() {
           <div class="cell">${fmtDur(r.end - r.start)}</div><div class="cell"></div><div class="cell"></div></div>`;
       } else if (r.type === 'prompt') {
         const p = r.p;
-        html += `<div class="row" data-prompt="${esc(String(p.ts))}"><div class="lbl" style="padding-left:${pad + 6}px" title="${esc(p.text)}"><i class="ico ${p.human ? 'prompt' : 'sys'}"></i>${p.human ? '提问' : '自动提示'} · ${esc(p.text.slice(0, 90))}</div>
+        html += `<div class="row" data-prompt="${esc(String(p.ts))}"><div class="lbl" style="padding-left:${pad + 6}px" title="${esc(p.preview)}"><i class="ico ${p.human ? 'prompt' : 'sys'}"></i>${p.human ? '提问' : '自动提示'} · ${esc(p.preview.slice(0, 90))}</div>
           <div class="track">${markHtml(axis, p.human ? '' : 'sys', p.ts)}</div><div class="cell"></div><div class="cell"></div><div class="cell"></div></div>`;
       } else {
         const e = r.e;
@@ -702,11 +783,18 @@ function select(id, scroll) {
 
 function kv(rows) { return `<table>${rows.map(([k, v]) => `<tr><td class="dim">${esc(k)}</td><td class="num">${v}</td></tr>`).join('')}</table>`; }
 
+// 工具原文：入参与结果体积不可控，不进明细接口，点开才按需读那一个会话的文件
+const rawBlock = (title, b) => {
+  if (!b) return `<h4>${title}</h4><div class="dim">没有记录</div>`;
+  return `<h4>${title} <span class="dim">${b.length} 字符${b.truncated ? ' · 过大，只显示前面一段' : ''}</span></h4><pre class="full">${esc(b.text)}</pre>`;
+};
+const rawHtml = (r) => rawBlock('入参', r.input) + rawBlock(r.result?.isError ? '结果（失败）' : '结果', r.result);
+
 function showPanel(type, o) {
   const p = $('panel');
   if (!o) { p.innerHTML = '<div class="dim">没有这一行</div>'; return; }
   if (type === 'prompt') {
-    p.innerHTML = `<h3>${o.human ? '真人提问' : '自动提示'}</h3>${kv([['时间', fmtTime(o.ts)], ['来源', esc(o.promptSource || '—')], ['origin', esc(o.origin || '—')], ['轮次', esc(o.turnIndex ?? '—')]])}<h4>内容</h4><pre>${esc(o.text)}</pre>`;
+    p.innerHTML = `<h3>${o.human ? '真人提问' : '自动提示'}</h3>${kv([['时间', fmtTime(o.ts)], ['来源', esc(o.promptSource || '—')], ['origin', esc(o.origin || '—')], ['轮次', esc(o.turnIndex ?? '—')]])}<h4>内容 <span class="dim">${num(o.len)} 字符</span></h4><pre class="full">${esc(o.text)}</pre>`;
     return;
   }
   if (type === 'event') {
@@ -717,7 +805,7 @@ function showPanel(type, o) {
     const u = o.usage;
     p.innerHTML = `<h3>模型请求</h3>${kv([['模型', esc(o.model || '?') + (o.requestedModel && o.requestedModel !== o.model ? ` <span class="dim">（请求 ${esc(o.requestedModel)}）</span>` : '')], ['调用来源', esc(o.querySource || '未知')], ['开始', fmtTime(o.start) + (o.startExact ? '' : ' <span class="warn">（无起始记录）</span>')], ['结束', fmtTime(o.end)], ['耗时', o.dur == null ? '—' : fmtDur(o.dur)], ['思考耗时', o.thinkingMs ? fmtDur(o.thinkingMs) : '—'], ['effort', esc(o.effort || '—')], ['stop_reason', esc(o.stopReason || '—')], o.attributionSkill ? ['归属 skill', esc(o.attributionSkill)] : null, o.attributionAgent ? ['归属 agent', esc(o.attributionAgent)] : null, o.noResponse ? ['状态', '<span class="warn">无响应行（失败或中断）</span>'] : null].filter(Boolean))}
       <h4>token</h4>${kv([['缓存读', fmtTok(u.cacheRead)], ['缓存写', fmtTok(u.cacheCreate)], ['输入', fmtTok(u.input)], ['输出', fmtTok(u.output)], ['上下文', fmtTok(o.contextTokens)], ['合计', fmtTok(o.totalTokens)], ['估算成本', fmtCost(o.costEst)]])}
-      <h4>内容块</h4>${(o.blocks || []).map((b) => `<pre><b>${esc(b.type)}</b>${b.len ? ` <span class="dim">${b.len} 字符</span>` : ''}\n${esc(b.preview || '')}</pre>`).join('') || '<div class="dim">无</div>'}`;
+      <h4>内容块</h4>${(o.blocks || []).map((b) => `<pre class="full"><b>${esc(b.type)}</b>${b.len ? ` <span class="dim">${b.len} 字符</span>` : ''}\n${esc(b.text || '')}</pre>`).join('') || '<div class="dim">无</div>'}`;
     return;
   }
   const child = o.childLane ? state.detail.lanes.find((l) => l.id === o.childLane) : null;
@@ -725,9 +813,20 @@ function showPanel(type, o) {
     ${o.permission ? `<h4>权限决策</h4><pre>${esc(JSON.stringify(o.permission, null, 1))}</pre>` : ''}
     ${o.denial ? `<h4>拒绝信息</h4><pre>${esc(JSON.stringify(o.denial, null, 1))}</pre>` : ''}
     ${child ? `<h4>子泳道</h4><div><span class="chip" data-goto="${esc(child.id)}">${esc(child.label)} →</span></div>` : ''}
-    <h4>摘要</h4><pre>${esc(o.summary || '—')}</pre>`;
+    <h4>摘要</h4><pre>${esc(o.summary || '—')}</pre>
+    <h4>原文</h4><div id="raw"><button data-raw>查看完整入参与结果</button></div>`;
   const g = p.querySelector('[data-goto]');
   if (g) g.onclick = () => { state.focus = g.dataset.goto; $('alltime').disabled = false; renderWaterfall(); };
+  const rb = p.querySelector('[data-raw]');
+  if (rb) rb.onclick = async () => {
+    const box = p.querySelector('#raw');
+    rb.disabled = true; rb.textContent = '读取中…';
+    try {
+      const d = state.detail;
+      const r = await api(`/api/raw?id=${encodeURIComponent(d.id)}&source=${encodeURIComponent(d.source)}&toolUseId=${encodeURIComponent(o.toolUseId)}`);
+      box.innerHTML = rawHtml(r);
+    } catch (e) { box.innerHTML = `<div class="warn">读取失败：${esc(e.message)}</div>`; }
+  };
 }
 
 function applyTheme(t) {

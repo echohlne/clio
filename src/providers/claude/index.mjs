@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { num } from '../../core/model.mjs';
 import { parseFile } from './parse.mjs';
 import { laneSpans } from './spans.mjs';
@@ -37,14 +38,22 @@ export function list(dir) {
   return out;
 }
 
-const cache = new Map(); // file -> parsed（按大小 + 修改时间判断是否需要重解析）
+// 解析结果缓存：按「大小 + 修改时间」判断是否需要重解析，并限制条数。
+// 列表只算摘要、缓存摘要，所以这里不需要（也不应该）把全部会话的原文留在内存里；
+// 留最近用过的若干个文件，明细页来回切换就还是热的。
+const CACHE_MAX = 24;
+const cache = new Map(); // file -> parsed
 
 async function getParsed(file) {
   const st = fs.statSync(file);
   const c = cache.get(file);
-  if (c && c.size === st.size && c.mtimeMs === st.mtimeMs) return c;
+  if (c && c.size === st.size && c.mtimeMs === st.mtimeMs) {
+    cache.delete(file); cache.set(file, c); // 刷新 LRU 位置
+    return c;
+  }
   const p = await parseFile(file);
   cache.set(file, p);
+  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   return p;
 }
 
@@ -54,10 +63,10 @@ function readMeta(jsonlFile) {
 }
 
 // <session>/subagents/agent-*.jsonl 以及 <session>/subagents/[workflows/]wf_*/{journal,agent-*}.jsonl
-function subFiles(mainFile) {
+function subPaths(mainFile) {
   const base = path.join(path.dirname(mainFile), path.basename(mainFile, '.jsonl'), 'subagents');
   const subs = [];
-  const add = (file, kind, runId) => subs.push({ file, kind, runId, meta: kind === 'journal' ? null : readMeta(file) });
+  const add = (file, kind, runId) => subs.push({ file, kind, runId });
   const scanRun = (dir, runId) => {
     let inner;
     try { inner = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -79,6 +88,17 @@ function subFiles(mainFile) {
     }
   }
   return subs;
+}
+
+function subFiles(mainFile) {
+  return subPaths(mainFile).map((s) => ({ ...s, meta: s.kind === 'journal' ? null : readMeta(s.file) }));
+}
+
+// 指纹：主文件 + 全部子代理文件的大小与修改时间。列表据此判断摘要能不能复用，
+// 不解析内容，所以很便宜；子代理文件单独变化也能发现。
+export function fingerprint(entry) {
+  const stamp = (f) => { try { const st = fs.statSync(f); return `${st.size}:${st.mtimeMs}`; } catch { return 'x'; } };
+  return [stamp(entry.file), ...subPaths(entry.file).map((s) => stamp(s.file))].join('|');
 }
 
 export async function load(entry) {
@@ -158,4 +178,64 @@ export async function load(entry) {
     parts,
     workflows: [...workflows.values()],
   };
+}
+
+// ── 按需原文 ────────────────────────────────────────────────────────────────
+// 工具的入参与结果体积不可控（几十 KB 到几 MB），不进明细接口；点开时才扫这一个会话的文件。
+const RAW_CAP = 200000; // 单块字符上限，超出截断并标明
+
+const clip = (s) => {
+  const t = String(s ?? '');
+  return t.length > RAW_CAP ? { text: t.slice(0, RAW_CAP), truncated: true, length: t.length } : { text: t, truncated: false, length: t.length };
+};
+
+function resultText(content) {
+  if (content == null) return '';
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((b) => {
+      if (typeof b === 'string') return b;
+      if (b?.type === 'text') return String(b.text ?? '');
+      if (b?.type === 'image') return `[图片 ${b.source?.media_type || ''}${b.source?.data ? ` · 约 ${Math.round(b.source.data.length * 0.75 / 1024)} KB` : ''}]`;
+      return `[${b?.type || '未知内容块'}]`;
+    }).join('\n');
+  }
+  return JSON.stringify(content);
+}
+
+export async function raw(entry, { toolUseId }) {
+  const out = { toolUseId, name: null, input: null, result: null };
+  const files = [entry.file, ...subPaths(entry.file).map((s) => s.file)];
+  for (const file of files) {
+    if (out.input && out.result) break;
+    let stream;
+    try { stream = fs.createReadStream(file, { encoding: 'utf8' }); } catch { continue; }
+    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    try {
+      for await (const line of rl) {
+        // 便宜的预筛：toolUseId 是随机串，整行不含它就一定无关，省掉绝大部分 JSON.parse
+        if (!line.includes(toolUseId)) continue;
+        let o;
+        try { o = JSON.parse(line); } catch { continue; }
+        const blocks = Array.isArray(o.message?.content) ? o.message.content : [];
+        if (o.type === 'assistant') {
+          for (const b of blocks) {
+            if (b?.type !== 'tool_use' || b.id !== toolUseId) continue;
+            out.name = b.name ?? out.name;
+            out.input = clip(JSON.stringify(b.input ?? null, null, 2));
+          }
+        } else if (o.type === 'user') {
+          for (const b of blocks) {
+            if (b?.type !== 'tool_result' || b.tool_use_id !== toolUseId) continue;
+            out.result = { ...clip(resultText(b.content)), isError: !!b.is_error };
+          }
+        } else if (o.type === 'declined-call' && o.call?.id === toolUseId) {
+          out.name = o.call.name ?? out.name;
+          out.input = clip(JSON.stringify(o.call.input ?? null, null, 2));
+        }
+        if (out.input && out.result) break;
+      }
+    } finally { rl.close(); stream.destroy(); }
+  }
+  return out;
 }
