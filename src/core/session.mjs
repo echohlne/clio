@@ -96,6 +96,9 @@ export function assembleSession(trace) {
   const tokensByLane = {};
   const tokensByModel = {};
   const querySources = {};
+  // 按「请求实际发生的那天」分桶：跨天续用的会话会在它用过的每一天各留一份，
+  // 首页活动图据此画柱，而不是把整段会话的 token 全堆在开始那天。
+  const daily = new Map();
   for (const s of spans) {
     if (Number.isFinite(s.start)) t0 = Math.min(t0, s.start);
     if (Number.isFinite(s.end)) t1 = Math.max(t1, s.end);
@@ -104,6 +107,11 @@ export function assembleSession(trace) {
     s.contextTokens = num(u.input) + num(u.cacheRead) + num(u.cacheCreate);
     s.totalTokens = s.contextTokens + num(u.output);
     s.costEst = estimateCost(u, s.model, rates);
+    if (Number.isFinite(s.start)) {
+      const day = new Date(s.start); day.setHours(0, 0, 0, 0);
+      const k = day.getTime();
+      daily.set(k, (daily.get(k) || 0) + s.totalTokens);
+    }
     const acc = (obj, k) => {
       const a = (obj[k] ||= { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, total: 0, cost: 0, requests: 0 });
       for (const key of USAGE_KEYS) a[key] += num(u[key]);
@@ -244,6 +252,8 @@ export function assembleSession(trace) {
       querySources,
       cost, billed, coverage,
       tokensByLane, tokensByModel, tokens,
+      // [本地日零点 ms, 当天 token 合计]，按时间升序；首页活动图用它按天归账
+      daily: [...daily.entries()].sort((a, b) => a[0] - b[0]),
       costEstTotal: Object.values(tokensByModel).reduce((a, m) => a + m.cost, 0),
     },
   };

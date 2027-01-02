@@ -89,6 +89,11 @@ tr.frow:hover td { background: var(--hover); cursor: pointer; }
 .f-cr { fill: var(--tk-cr); } .f-cc { fill: var(--tk-cc); } .f-in { fill: var(--tk-in); } .f-out { fill: var(--tk-out); }
 .f-cum { fill: var(--cum-fill); stroke: var(--llm); stroke-width: 1.5; stroke-linejoin: round; }
 .f-gap { fill: var(--gap); opacity: .5; }
+/* token 图自带的颜色说明：紧挨着图，不靠下面那行混了泳道颜色的图例 */
+.ckey { display: inline-flex; align-items: center; flex-wrap: wrap; font-size: 11.5px; color: var(--dim); }
+.ckey i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 12px; }
+.ckey i:first-child { margin-left: 0; }
+.tk-cum { background: var(--llm); }
 .axl { font: 10px var(--mono); fill: var(--dim); }
 .hov { stroke: var(--text); stroke-width: 1; }
 .toolbar.sticky { margin: 12px 0 0; padding: 8px 0; }
@@ -151,6 +156,8 @@ tr.grp-row .grp-h { padding: 12px 10px 6px; }
 .scard:hover { border-color: var(--accent); background: var(--hover); transform: translateY(-1px); box-shadow: var(--shadow); }
 .scard .t { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scard .m { color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 卡片里的两个时刻要比旁边的「创建 / 最近活跃」标签亮一档：时间是要读的值，标签只是说明 */
+.scard .m .tm { color: color-mix(in srgb, var(--text) 84%, transparent); }
 .kpis { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; font-size: 12px; color: var(--dim); }
 .kpis b { color: var(--text); font-family: var(--mono); font-weight: 600; margin-right: 3px; }
 .kpis span:first-child b { color: var(--accent-ink); }
@@ -318,15 +325,21 @@ const fmtDur = (ms) => { if (ms == null) return '—'; ms = Math.max(0, ms); ret
 const fmtCost = (v) => (v == null ? '—' : '$' + (v >= 100 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v.toFixed(4)));
 const fmtTime = (ts) => { if (!ts) return '—'; const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const dayKey = (ts) => { const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+// 列表里的时刻省掉秒：卡片窄，秒数只会在意的人那里有用，完整值放悬停提示
+const fmtMin = (ts) => { if (!ts) return '—'; const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+// 一个会话「在哪几天有活动」：后端按请求实际发生的那天分好桶（跨天续用的会话会有多天），
+// 没有请求记录时退回开始那天。返回 [dayKey, 当天 token]。
+const dayParts = (s) => (Array.isArray(s.daily) && s.daily.length ? s.daily.map(([ms, tok]) => [dayKey(ms), num(tok)]) : s.start ? [[dayKey(s.start), num(s.tokens?.total)]] : []);
 // 模型名只用于标签：去掉厂商前缀与日期后缀，来源换了也照样短
 const shortModel = (m) => String(m || '?').replace(/^(claude-|gpt-|codex-)/, '').replace(/-\d{8}$/, '');
 const laneTok = (id) => state.detail?.summary.tokensByLane[id] || { total: 0, cost: 0, requests: 0 };
 
-// 列表分组：按会话开始时刻归入四档，每组默认只显示前 10 条，点「展开全部」才铺开
+// 列表分组：按「最近活跃」或「创建时间」归入四档（工具栏可切换），每组默认只显示前 10 条，点「展开全部」才铺开
 const GROUP_LIMIT = 10;
 const GROUPS = [['today', '今天'], ['week', '本周'], ['month', '本月'], ['older', '更早']];
+const GROUP_BY = [['end', '最近活跃'], ['start', '创建时间']];
 
-const state = { sessions: [], root: '', home: '', providers: [], source: 'all', day: null, metric: 'tok', sortKey: 'start', sortDir: -1, view: 'cards', q: '', search: { q: '', map: null, loading: false, total: 0, ms: 0, err: '' }, detail: null, order: 'time', filter: 'all', fold: true, squeeze: true, showSys: false, zoom: 1, focus: null, collapsed: new Set(), openFolds: new Set(), openGroups: new Set(), sel: null, fileSort: { key: 'calls', dir: -1 }, filesOpen: true, hot: 'slow', chartOpen: true };
+const state = { sessions: [], root: '', home: '', providers: [], source: 'all', day: null, metric: 'tok', sortKey: 'end', sortDir: -1, groupBy: 'end', view: 'cards', q: '', search: { q: '', map: null, loading: false, total: 0, ms: 0, err: '' }, detail: null, order: 'time', filter: 'all', fold: true, squeeze: true, showSys: false, zoom: 1, focus: null, collapsed: new Set(), openFolds: new Set(), openGroups: new Set(), sel: null, fileSort: { key: 'calls', dir: -1 }, filesOpen: true, hot: 'slow', chartOpen: true };
 
 const srcLabel = (id) => state.providers.find((p) => p.id === id)?.label || id;
 const inScope = (s) => state.source === 'all' || s.source === state.source;
@@ -409,7 +422,8 @@ function overviewCards() {
   </div>`;
 }
 
-// 近 30 天活动：按会话开始时刻归入当天；点某一天只看那天的会话，再点一次取消。
+// 近 30 天活动：按「请求实际发生的那天」归账，所以周一开的会话、周四又用了一次，
+// 会在周一和周四各算一份；点某一天只看那天有活动的会话，再点一次取消。
 // 只看 token 与会话数：成本是按 token 结构分摊出来的推测值，不适合在这里当趋势看。
 function activityDays() {
   const out = [];
@@ -420,10 +434,12 @@ function activityDays() {
   }
   const byDay = new Map(out.map((b) => [b.day, b]));
   for (const s of state.sessions) {
-    if (!inScope(s) || !s.start) continue;
-    const b = byDay.get(dayKey(s.start));
-    if (!b) continue;
-    b.n++; b.tok += num(s.tokens?.total);
+    if (!inScope(s)) continue;
+    for (const [k, tok] of dayParts(s)) {
+      const b = byDay.get(k);
+      if (!b) continue;
+      b.n++; b.tok += tok; // 同一会话同一天只会出现一次，不会重复计数
+    }
   }
   return out;
 }
@@ -438,8 +454,8 @@ function activityBlock() {
   const peak = days.reduce((a, b) => (metricVal(b) > metricVal(a) ? b : a), days[0]);
   const avg = total / days.length;
   const rd = state.day
-    ? `已筛选 ${state.day}（再点一次取消）`
-    : `按会话开始时刻归入当天 · 30 天合计 ${metricFmt(total)} · 峰值 ${peak.label} ${metricFmt(metricVal(peak))}`;
+    ? `已筛选 ${state.day}：只看这天有活动的会话（再点一次取消）`
+    : `按请求实际发生的那天归账 · 30 天合计 ${metricFmt(total)} · 峰值 ${peak.label} ${metricFmt(metricVal(peak))}`;
   // 每根非零柱都标数值：会话数是整数直接标；token 用窄版格式，精确值在悬停与右上角说明里
   const barLabel = (b) => { const v = metricVal(b); return v ? (state.metric === 'n' ? String(b.n) : fmtTokShort(v)) : ''; };
   return `<div class="sec">
@@ -515,7 +531,7 @@ function renderList() {
   const hitMap = state.search.q === q ? state.search.map : null; // 结果只对当前查询词有效
   const hitOf = (s) => (hitMap ? hitMap.get(s.id) : null);
   const rows = state.sessions.filter(inScope)
-    .filter((s) => !state.day || dayKey(s.start) === state.day)
+    .filter((s) => !state.day || dayParts(s).some(([k]) => k === state.day))
     .filter((s) => !q || [s.title, s.cwd, s.id, s.project].some((x) => String(x ?? '').toLowerCase().includes(q)) || hitOf(s));
   const key = state.sortKey, dir = state.sortDir;
   const val = (s) => (key === 'cost' ? num(s.cost?.totalCostUSD) : key === 'tokens' ? s.tokens.total : key === 'wall' ? num(s.wallMs) : key === 'tools' ? s.toolCalls : key === 'llm' ? s.llmRequests : key === 'subs' ? s.subagents + s.workflowAgents : num(s[key === 'start' ? 'start' : key]));
@@ -524,33 +540,37 @@ function renderList() {
   const home = (state.home || '').replace(/[\\/]+$/, '');
   const dirShort = (s) => { const p = s.cwd || s.project || ''; return home && p.toLowerCase().startsWith(home.toLowerCase()) ? '~' + p.slice(home.length) : p; };
   const th = (k, label, r) => `<th class="${r ? 'r' : ''}" data-k="${k}">${label}${state.sortKey === k ? (state.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
-  const sorts = [['start', '开始时间'], ['cost', '官方成本'], ['tokens', 'token'], ['llm', '请求数'], ['tools', '工具数'], ['subs', '子代理'], ['wall', '跨度']];
+  const sorts = [['end', '最近活跃'], ['start', '创建时间'], ['cost', '官方成本'], ['tokens', 'token'], ['llm', '请求数'], ['tools', '工具数'], ['subs', '子代理'], ['wall', '跨度']];
   const srcBadge = (s) => (multiSource() ? `<span class="badge">${esc(srcLabel(s.source))}</span>` : '');
   // 内容搜索命中：徽标给出总处数，正文给第一处片段，悬停能看到前几处分别出在哪儿
   const hitLine = (h) => (h ? `<div class="hit" title="${esc(h.hits.map((x) => `${x.role}：${x.snippet}`).join('\n'))}"><span class="badge">内容命中 ${h.total} 处</span><span class="snip">${hi(h.hits[0]?.snippet || '', state.q.trim())}</span></div>` : '');
-  // 分组：按会话开始时刻归入 今天 / 本周 / 本月 / 更早，每组默认只显示前 10 条，可展开。
+  // 分组：按「最近活跃」或「创建时间」归入 今天 / 本周 / 本月 / 更早，每组默认只显示前 10 条，可展开。
   // 分组只决定显示范围，不改排序：组内仍按当前排序，截断后留下的正是每组排最前的那几条。
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const weekStart = new Date(today); weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7));
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  const groupKey = (s) => { const t = num(s.start); return t >= today.getTime() ? 'today' : t >= weekStart.getTime() ? 'week' : t >= monthStart.getTime() ? 'month' : 'older'; };
+  const groupKey = (s) => { const t = num(s[state.groupBy]); return t >= today.getTime() ? 'today' : t >= weekStart.getTime() ? 'week' : t >= monthStart.getTime() ? 'month' : 'older'; };
   const groups = GROUPS.map(([k, label]) => ({ k, label, all: rows.filter((s) => groupKey(s) === k) })).filter((g) => g.all.length);
   for (const g of groups) g.shown = state.openGroups.has(g.k) ? g.all : g.all.slice(0, GROUP_LIMIT);
-  const groupHead = (g) => `<div class="grp-h"><b>${g.label}</b><span class="dim" title="按会话开始时刻分组；顶部汇总卡按最后活动时刻统计，两者口径不同">${g.all.length} 个会话${g.shown.length < g.all.length ? ` · 只显示前 ${g.shown.length} 条` : ''}</span><span class="sp"></span>${g.all.length > GROUP_LIMIT ? `<button class="tab disclose" data-grp="${g.k}" data-open="${state.openGroups.has(g.k)}">${state.openGroups.has(g.k) ? '收起' : `展开全部 ${g.all.length} 个`}</button>` : ''}</div>`;
-  // 卡片：三行——标题 / 时间·目录 / 成本·token·跨度。只在值得注意时才加徽标（失败、覆盖偏低、有子代理）
+  const gbLabel = GROUP_BY.find(([k]) => k === state.groupBy)[1];
+  const groupHead = (g) => `<div class="grp-h"><b>${g.label}</b><span class="dim" title="按${gbLabel}时刻归入 今天 / 本周 / 本月 / 更早；可在工具栏切换口径">${g.all.length} 个会话 · 按${gbLabel}${g.shown.length < g.all.length ? ` · 只显示前 ${g.shown.length} 条` : ''}</span><span class="sp"></span>${g.all.length > GROUP_LIMIT ? `<button class="tab disclose" data-grp="${g.k}" data-open="${state.openGroups.has(g.k)}">${state.openGroups.has(g.k) ? '收起' : `展开全部 ${g.all.length} 个`}</button>` : ''}</div>`;
+  // 卡片：标题 / 创建·最近活跃 / 目录 / 成本·token·跨度。只在值得注意时才加徽标（失败、覆盖偏低、有子代理、跨天）
   const cardHtml = (list) => list.map((s) => {
     const tk = s.tokens || {};
     const cov = s.coverage;
     const subs = s.subagents + s.workflowAgents;
+    const days = dayParts(s);
     const badges = [
       s.toolErrors ? `<span class="badge warn" title="失败 ${s.toolErrors} 次">失败 ${s.toolErrors}</span>` : '',
       subs ? `<span class="badge" title="含 ${subs} 个子代理 / 工作流 agent">子代理 ${subs}</span>` : '',
       cov != null && cov < 0.9 ? `<span class="badge warn" title="文件只覆盖官方计费 token 的这一部分">覆盖 ${(cov * 100).toFixed(0)}%</span>` : '',
+      days.length > 1 ? `<span class="badge" title="这些天都有请求：${days.map(([k]) => k.slice(5)).join('、')}">跨 ${days.length} 天</span>` : '',
       srcBadge(s),
     ].join('');
     return `<div class="scard src-${esc(s.source)}" data-id="${esc(s.id)}" data-src="${esc(s.source)}">
       <div class="t" title="${esc(s.title)}">${esc(s.title)}</div>
-      <div class="m"><span class="num">${fmtTime(s.start)}</span> · ${cp(s.cwd || s.project, '工作目录', dirShort(s))}</div>
+      <div class="m" title="创建 ${fmtTime(s.start)} · 最近活跃 ${fmtTime(s.end)}">创建 <span class="num tm">${fmtMin(s.start)}</span> · 最近活跃 <span class="num tm">${fmtMin(s.end)}</span></div>
+      <div class="m">${cp(s.cwd || s.project, '工作目录', dirShort(s))}</div>
       ${hitLine(hitOf(s))}
       <div class="kpis">
         <span><b>${fmtCost(s.cost?.totalCostUSD)}</b>成本</span>
@@ -560,12 +580,13 @@ function renderList() {
       </div>
     </div>`;
   }).join('');
-  const cols = 10 + (multiSource() ? 1 : 0);
+  const cols = 11 + (multiSource() ? 1 : 0);
   const table = `<table>
-      <thead><tr>${th('start', '开始')}${th('title', '标题')}${th('cwd', '目录')}${th('cost', '官方成本', 1)}${th('tokens', 'token', 1)}${th('llm', '请求', 1)}${th('tools', '工具', 1)}${th('subs', '子代理', 1)}${th('wall', '跨度', 1)}<th class="r">覆盖</th>${multiSource() ? '<th>来源</th>' : ''}</tr></thead>
+      <thead><tr>${th('end', '最近活跃')}${th('start', '创建')}${th('title', '标题')}${th('cwd', '目录')}${th('cost', '官方成本', 1)}${th('tokens', 'token', 1)}${th('llm', '请求', 1)}${th('tools', '工具', 1)}${th('subs', '子代理', 1)}${th('wall', '跨度', 1)}<th class="r">覆盖</th>${multiSource() ? '<th>来源</th>' : ''}</tr></thead>
       ${groups.map((g) => `<tbody><tr class="grp-row"><td colspan="${cols}">${groupHead(g)}</td></tr>${g.shown.map((s) => {
         const cov = s.coverage == null ? '<span class="dim">—</span>' : `<span class="${s.coverage < 0.9 ? 'warn' : ''}">${(s.coverage * 100).toFixed(0)}%</span>`;
         return `<tr class="sess" data-id="${esc(s.id)}" data-src="${esc(s.source)}">
+          <td class="num">${fmtTime(s.end)}</td>
           <td class="num">${fmtTime(s.start)}</td>
           <td class="title" title="${esc(s.title)}">${esc(s.title)}</td>
           <td class="dir dim">${cp(s.cwd || s.project, '工作目录', dirShort(s))}</td>
@@ -594,6 +615,7 @@ function renderList() {
       ${sources}
       <label>排序 <select id="sort">${sorts.map(([k, l]) => `<option value="${k}"${k === key ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <button id="dir" title="切换升降序">${dir > 0 ? '升序 ▲' : '降序 ▼'}</button>
+      <span class="dim">分组</span>${GROUP_BY.map(([k, l]) => `<button class="tab${state.groupBy === k ? ' on' : ''}" data-gb="${k}" title="按${l}把会话归入 今天 / 本周 / 本月 / 更早">${l}</button>`).join('')}
       <button class="tab${state.view === 'cards' ? ' on' : ''}" data-view="cards">卡片</button><button class="tab${state.view === 'table' ? ' on' : ''}" data-view="table">表格</button>
       ${filtered ? `<span class="dim">${rows.length} / ${state.sessions.length} 个会话</span>` : ''}
     </div>
@@ -603,6 +625,8 @@ function renderList() {
   $('sort').onchange = (e) => { state.sortKey = e.target.value; renderList(); };
   $('dir').onclick = () => { state.sortDir *= -1; renderList(); };
   document.querySelectorAll('[data-view]').forEach((el) => el.onclick = () => { state.view = el.dataset.view; renderList(); });
+  // 换分组口径时排序跟着换：组内若还按别的字段排，「只显示前 10 条」截出来的就不是最近那几条
+  document.querySelectorAll('[data-gb]').forEach((el) => el.onclick = () => { state.groupBy = el.dataset.gb; state.sortKey = state.groupBy; state.sortDir = -1; renderList(); });
   document.querySelectorAll('[data-pick]').forEach((el) => el.onclick = () => { state.source = el.dataset.pick; state.day = null; renderList(); });
   document.querySelectorAll('[data-metric]').forEach((el) => el.onclick = () => { state.metric = el.dataset.metric; renderList(); });
   const rd = $('act-rd');
@@ -717,7 +741,7 @@ function renderDetail() {
     ${covNote}
     <div id="files"></div>
     <div id="chart"></div>
-    <div class="legend"><span><i style="background:var(--llm)"></i>模型请求</span><span><i style="background:var(--tool)"></i>工具</span><span><i style="background:var(--read)"></i>只读工具</span><span><i style="background:var(--err)"></i>失败</span><span><i style="background:var(--deny)"></i>被拒</span><span><i style="background:var(--prompt)"></i>提问</span><span><i style="background:var(--sys)"></i>系统事件</span><span>token 条：<i class="tk-cr"></i>缓存读 <i class="tk-cc"></i>缓存写 <i class="tk-in"></i>输入 <i class="tk-out"></i>输出</span><span class="hint" title="逐请求成本为估算：按 token 权重（输入 1 / 输出 5 / 缓存写 1.25 / 缓存读 0.1）把官方总额分摊到每个请求">成本为估算 ?</span></div>
+    <div class="legend"><span class="dim">泳道图例</span><span><i style="background:var(--llm)"></i>模型请求</span><span><i style="background:var(--tool)"></i>工具</span><span><i style="background:var(--read)"></i>只读工具</span><span><i style="background:var(--err)"></i>失败</span><span><i style="background:var(--deny)"></i>被拒</span><span><i style="background:var(--prompt)"></i>提问</span><span><i style="background:var(--sys)"></i>系统事件</span><span>token 条：<i class="tk-cr"></i>缓存读 <i class="tk-cc"></i>缓存写 <i class="tk-in"></i>输入 <i class="tk-out"></i>输出</span><span class="hint" title="逐请求成本为估算：按 token 权重（输入 1 / 输出 5 / 缓存写 1.25 / 缓存读 0.1）把官方总额分摊到每个请求">成本为估算 ?</span></div>
     <div class="toolbar sticky">
       <label>泳道内排序 <select id="order"><option value="time">时间</option><option value="dur">耗时</option><option value="cost">成本</option><option value="tok">token</option></select></label>
       <label>过滤 <select id="filter"><option value="all">全部</option><option value="llm">只看模型请求</option><option value="tool">只看工具</option><option value="bad">失败 / 被拒 / 无结果</option><option value="slow">≥ 2s</option></select></label>
@@ -811,7 +835,7 @@ function renderChart() {
   const d = state.detail, w = win();
   const all = d.spans.filter((s) => s.kind === 'llm' && Number.isFinite(s.start)).sort((a, b) => a.start - b.start);
   const bind = () => { const t = $('chart-toggle'); if (t) t.onclick = () => { state.chartOpen = !state.chartOpen; renderChart(); }; };
-  const head = `<div class="sec"><div class="sec-h"><b>token 消耗</b><span class="dim">${all.length} 次请求 · 上：累计 · 下：每请求（缓存读 / 缓存写 / 输入 / 输出）</span><span class="sp"></span><button id="chart-toggle" data-open="${state.chartOpen}">${state.chartOpen ? '收起' : '展开'}</button></div>`;
+  const head = `<div class="sec"><div class="sec-h"><b>token 消耗</b><span class="dim">${all.length} 次请求 · 上：累计 · 下：每请求</span><span class="ckey"><i class="tk-cr"></i>缓存读<i class="tk-cc"></i>缓存写<i class="tk-in"></i>未缓存输入<i class="tk-out"></i>输出<i class="tk-cum"></i>累计</span><span class="sp"></span><button id="chart-toggle" data-open="${state.chartOpen}">${state.chartOpen ? '收起' : '展开'}</button></div>`;
   if (!all.length) { box.innerHTML = head + '</div>'; bind(); return; }
   if (!state.chartOpen) { box.innerHTML = head + '</div>'; bind(); return; }
 
