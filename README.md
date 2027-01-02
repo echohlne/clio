@@ -9,6 +9,8 @@ node src/server.mjs
 # clio  http://127.0.0.1:5173
 ```
 
+Windows 上直接双击 `start.bat` 就行：只监听本机，起来后自动打开浏览器；关掉那个窗口就停服务。
+
 需要 Node 20 及以上（只在 v24.18.0 上验证过）。零依赖，不需要 `npm install`。
 
 | 参数 | 默认值 | 说明 |
@@ -16,6 +18,7 @@ node src/server.mjs
 | `--port` | `5173` | 监听端口 |
 | `--host` | `127.0.0.1` | 监听地址 |
 | `--root` | `$CLAUDE_CONFIG_DIR/projects` 或 `~/.claude/projects` | 覆盖 Claude 会话目录 |
+| `--open` | 关 | 端口起来后自动打开浏览器 |
 
 ## 能看到什么
 
